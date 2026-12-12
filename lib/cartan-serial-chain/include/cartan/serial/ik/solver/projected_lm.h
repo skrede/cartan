@@ -32,6 +32,7 @@
 #include "cartan/serial/ik/detail/stall_detection.h"
 #include "cartan/serial/ik/detail/setup_validation.h"
 #include "cartan/serial/ik/detail/limit_enforcement.h"
+#include "cartan/serial/ik/detail/criteria_validation.h"
 #include "cartan/serial/ik/solver/detail/halton_seed_generator.h"
 
 #include "cartan/lie/se3.h"
@@ -46,6 +47,7 @@
 #include <array>
 #include <vector>
 #include <limits>
+#include <optional>
 #include <algorithm>
 #include <type_traits>
 
@@ -173,6 +175,11 @@ public:
             m_status = held.error();
             return;
         }
+        if (auto refused = tolerance_refusal(criteria); refused)
+        {
+            m_status = *refused;
+            return;
+        }
 
         m_setup_joints = chain.num_joints();
 
@@ -259,6 +266,16 @@ public:
     ik_status status() const { return m_status; }
 
 private:
+    std::optional<ik_status> tolerance_refusal(const convergence_criteria<scalar_type>& criteria) const
+    {
+        if (auto refused = cartan::detail::criteria_status(criteria); refused)
+        {
+            return refused;
+        }
+        return cartan::detail::tolerance_status<scalar_type>({m_options.initial_lambda_factor, m_options.stall_threshold,
+            m_options.divergence_factor, m_options.trust_region_radius});
+    }
+
     // Retain the best-so-far iterate lexicographically: a feasible iterate always
     // beats an infeasible one, and among equally-feasible iterates the lower pose
     // error wins. Uses the shared feasibility predicate.

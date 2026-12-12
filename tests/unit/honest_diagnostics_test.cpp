@@ -333,6 +333,7 @@ TEST_CASE("every status maps to a reason that does not misstate it", "[ik][diagn
     CHECK(failure_reason_for(ik_status::non_finite_input) == ik_failure::non_finite_input);
     CHECK(failure_reason_for(ik_status::unsupported_configuration)
         == ik_failure::unsupported_configuration);
+    CHECK(failure_reason_for(ik_status::invalid_tolerance) == ik_failure::invalid_tolerance);
 
     for (auto status : {ik_status::running, ik_status::converged, ik_status::not_initialized})
     {

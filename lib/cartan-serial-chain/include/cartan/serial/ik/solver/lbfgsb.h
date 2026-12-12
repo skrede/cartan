@@ -22,6 +22,7 @@
 #include "cartan/serial/ik/detail/stall_detection.h"
 #include "cartan/serial/ik/detail/setup_validation.h"
 #include "cartan/serial/ik/detail/limit_enforcement.h"
+#include "cartan/serial/ik/detail/criteria_validation.h"
 
 #include "cartan/lie/se3.h"
 #include "cartan/serial/chain/joint_state.h"
@@ -32,6 +33,7 @@
 #include <array>
 #include <cmath>
 #include <vector>
+#include <optional>
 #include <algorithm>
 
 namespace cartan
@@ -111,6 +113,11 @@ public:
         if (auto held = cartan::detail::validate_solve_inputs(chain, target, q0); !held)
         {
             m_status = held.error();
+            return;
+        }
+        if (auto refused = tolerance_refusal(criteria); refused)
+        {
+            m_status = *refused;
             return;
         }
 
@@ -215,6 +222,16 @@ private:
         scalar_type directional_derivative;
         scalar_type max_alpha;
     };
+
+    std::optional<ik_status> tolerance_refusal(const convergence_criteria<scalar_type>& criteria) const
+    {
+        if (auto refused = cartan::detail::criteria_status(criteria); refused)
+        {
+            return refused;
+        }
+        return cartan::detail::tolerance_status<scalar_type>({m_options.line_search_c, m_options.line_search_shrink,
+            m_options.stall_threshold, m_options.divergence_factor});
+    }
 
     descent_result compute_descent_direction(int n)
     {

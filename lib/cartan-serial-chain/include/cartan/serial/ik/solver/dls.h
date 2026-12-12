@@ -20,6 +20,7 @@
 #include "cartan/serial/ik/detail/stall_detection.h"
 #include "cartan/serial/ik/detail/setup_validation.h"
 #include "cartan/serial/ik/detail/limit_enforcement.h"
+#include "cartan/serial/ik/detail/criteria_validation.h"
 
 #include "cartan/lie/se3.h"
 #include "cartan/serial/fk/jacobian.h"
@@ -33,6 +34,7 @@
 
 #include <cmath>
 #include <vector>
+#include <optional>
 #include <algorithm>
 #include <type_traits>
 
@@ -106,6 +108,11 @@ public:
         if (auto held = cartan::detail::validate_solve_inputs(chain, target, q0); !held)
         {
             m_status = held.error();
+            return;
+        }
+        if (auto refused = tolerance_refusal(criteria); refused)
+        {
+            m_status = *refused;
             return;
         }
 
@@ -269,6 +276,16 @@ private:
     int m_iterations{};
     int m_setup_joints{-1};
     ik_status m_status{ik_status::not_initialized};
+
+    std::optional<ik_status> tolerance_refusal(const convergence_criteria<scalar_type>& criteria) const
+    {
+        if (auto refused = cartan::detail::criteria_status(criteria); refused)
+        {
+            return refused;
+        }
+        return cartan::detail::tolerance_status<scalar_type>({m_options.singularity_threshold, m_options.lambda_max,
+            m_options.stall_threshold, m_options.divergence_factor});
+    }
 };
 
 }

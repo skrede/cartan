@@ -1,6 +1,7 @@
 /// @file iterative_tolerance_refusal_test.cpp
 /// @brief The runner refuses a NaN, infinite or negative convergence tolerance
-///        at setup, and reports the refusal under its own failure reason.
+///        at setup, reports the refusal under its own failure reason, and
+///        reports a solve policy's own refused option the same way.
 ///
 /// Measured before the refusal existed, on this fixture: an infinite pair of
 /// tolerances made every pose pass the strict-less-than convergence test, so the
@@ -15,7 +16,11 @@
 
 #include <cartan/serial/ik/ik_status.h>
 #include <cartan/serial/ik/solver/lm.h>
+#include <cartan/serial/ik/solver/dls.h>
+#include <cartan/serial/ik/solver/lbfgsb.h>
 #include <cartan/serial/ik/basic_ik_runner.h>
+#include <cartan/serial/ik/solver/projected_lm.h>
+#include <cartan/serial/ik/solver/newton_raphson.h>
 
 #include <cartan/lie/se3.h>
 #include <cartan/serial/chain/kinematic_chain.h>
@@ -69,6 +74,19 @@ void expect_refused(const spp::convergence_criteria<S>& criteria,
     REQUIRE_FALSE(result.has_value());
     CHECK(result.error().reason == reason);
     CHECK(runner.iterations() == 0);
+}
+
+template <typename... Policies>
+void expect_policy_refusal_reported(spp::basic_ik_runner<Policies...> runner, spp::ik_status status, spp::ik_failure reason)
+{
+    using S = typename spp::basic_ik_runner<Policies...>::scalar_type;
+    const auto chain = spp::fixtures::make_ur3e_chain<S>();
+    runner.setup(chain, distant_target(chain), position_t<S>::Zero(), tolerances(S(1e-4), S(1e-4)));
+
+    const auto result = runner.solve();
+    REQUIRE_FALSE(result.has_value());
+    CHECK(runner.status() == status);
+    CHECK(result.error().reason == reason);
 }
 
 }
@@ -152,4 +170,31 @@ TEMPLATE_TEST_CASE("default tolerances are accepted and a reachable target conve
     const auto result = runner.solve();
     REQUIRE(result.has_value());
     CHECK(runner.status() == spp::ik_status::converged);
+}
+
+TEMPLATE_TEST_CASE("the runner reports a policy's refused option rather than a spent budget", "[ik][runner][tolerance]",
+    spp::dls<chain_t<double>>, spp::lm<chain_t<double>>, spp::newton_raphson<chain_t<double>>,
+    spp::lbfgsb<chain_t<double>>, spp::projected_lm<chain_t<double>>)
+{
+    typename TestType::options negative{};
+    negative.stall_threshold = -1.0;
+    typename TestType::options non_finite{};
+    non_finite.divergence_factor = std::numeric_limits<double>::quiet_NaN();
+
+    expect_policy_refusal_reported(spp::basic_ik_runner<TestType>(TestType(negative)),
+        spp::ik_status::invalid_tolerance, spp::ik_failure::invalid_tolerance);
+    expect_policy_refusal_reported(spp::basic_ik_runner<TestType>(TestType(non_finite)),
+        spp::ik_status::non_finite_input, spp::ik_failure::non_finite_input);
+}
+
+TEMPLATE_TEST_CASE("a race reports a misconfigured policy's refusal rather than a spent budget", "[ik][runner][tolerance]", float, double)
+{
+    using S = TestType;
+    using dls_t = spp::dls<chain_t<S>>;
+    typename dls_t::options options{};
+    options.singularity_threshold = std::numeric_limits<S>::quiet_NaN();
+    options.lambda_max = std::numeric_limits<S>::quiet_NaN();
+
+    expect_policy_refusal_reported(spp::basic_ik_runner<spp::lm<chain_t<S>>, dls_t>(spp::lm<chain_t<S>>{}, dls_t(options)),
+        spp::ik_status::non_finite_input, spp::ik_failure::non_finite_input);
 }

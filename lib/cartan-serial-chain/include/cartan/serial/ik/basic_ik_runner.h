@@ -316,6 +316,12 @@ private:
         auto policy_status = inner.status;
         position_type q = std::get<0>(m_policies).solution();
 
+        if (cartan::detail::is_setup_failure(policy_status))
+        {
+            m_status = policy_status;
+            return inner;
+        }
+
         if (policy_status == ik_status::converged)
         {
             m_found_convergence = true;
@@ -360,7 +366,7 @@ private:
             (tick_policy<Is>(any_running, units), ...);
         }(std::index_sequence_for<Policies...>{});
 
-        if (!any_running)
+        if (!any_running && !cartan::detail::is_setup_failure(m_status))
         {
             m_status = m_found_convergence ? ik_status::converged : ik_status::iteration_limit;
         }
@@ -379,6 +385,16 @@ private:
         auto ticked = policy.step(m_chain->get(), 1);
         auto status = ticked.status;
         units += ticked.metrics.units_consumed;
+
+        // A policy that refused its own setup is a caller error no other policy's
+        // result can stand in for, so the race ends on it.
+        if (cartan::detail::is_setup_failure(status))
+        {
+            m_status = status;
+            m_early_stop = true;
+            park_all();
+            return;
+        }
 
         if (status == ik_status::converged)
         {
