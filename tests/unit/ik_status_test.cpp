@@ -35,7 +35,8 @@ constexpr std::array k_statuses{
     spp::ik_status::not_initialized,
     spp::ik_status::dimension_mismatch,
     spp::ik_status::non_finite_input,
-    spp::ik_status::unsupported_configuration};
+    spp::ik_status::unsupported_configuration,
+    spp::ik_status::invalid_tolerance};
 
 constexpr std::array k_failures{
     spp::ik_failure::diverged,
@@ -46,19 +47,22 @@ constexpr std::array k_failures{
     spp::ik_failure::not_initialized,
     spp::ik_failure::dimension_mismatch,
     spp::ik_failure::non_finite_input,
-    spp::ik_failure::unsupported_configuration};
+    spp::ik_failure::unsupported_configuration,
+    spp::ik_failure::invalid_tolerance};
 
 // The runner maps a latched setup precondition onto the failure it reports, so
-// both enums name the same three.
+// both enums name the same ones.
 constexpr std::array k_shared_statuses{
     spp::ik_status::dimension_mismatch,
     spp::ik_status::non_finite_input,
-    spp::ik_status::unsupported_configuration};
+    spp::ik_status::unsupported_configuration,
+    spp::ik_status::invalid_tolerance};
 
 constexpr std::array k_shared_failures{
     spp::ik_failure::dimension_mismatch,
     spp::ik_failure::non_finite_input,
-    spp::ik_failure::unsupported_configuration};
+    spp::ik_failure::unsupported_configuration,
+    spp::ik_failure::invalid_tolerance};
 
 template <typename Enum, std::size_t N>
 std::array<std::string, N> diagnostics(const std::array<Enum, N>& values)

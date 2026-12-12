@@ -59,6 +59,7 @@ inline std::string ik_failure_to_string(cartan::ik_failure r)
         case cartan::ik_failure::non_finite_input:      return "non_finite_input";
         case cartan::ik_failure::unsupported_configuration:
             return "unsupported_configuration";
+        case cartan::ik_failure::invalid_tolerance:     return "invalid_tolerance";
     }
     return "unknown";
 }

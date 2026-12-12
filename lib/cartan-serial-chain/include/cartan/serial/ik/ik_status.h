@@ -31,7 +31,8 @@ enum class ik_status
     not_initialized,
     dimension_mismatch,
     non_finite_input,
-    unsupported_configuration
+    unsupported_configuration,
+    invalid_tolerance
 };
 
 /// Human-readable diagnostic for an ik_status, for logging and binding
@@ -59,9 +60,11 @@ constexpr const char* message(ik_status status)
     case ik_status::dimension_mismatch:
         return "Seed joint vector length does not match the chain's joint count";
     case ik_status::non_finite_input:
-        return "Seed joint vector or target pose contains a NaN or infinite component";
+        return "Seed, target, tolerance or solver option contains a NaN or infinite value";
     case ik_status::unsupported_configuration:
         return "Selection objective is not defined for this chain or characteristic length";
+    case ik_status::invalid_tolerance:
+        return "A tolerance or solver option is negative";
     }
     return "Unknown ik_status";
 }
@@ -83,7 +86,7 @@ enum class ik_objective
 
 /// Failure reason reported in ik_error when solve does not converge.
 ///
-/// The three setup-precondition reasons share their names with the terminal
+/// The setup-precondition reasons share their names with the terminal
 /// `ik_status` values the solver latches, and the runner maps one onto the other
 /// where it builds the error.
 enum class ik_failure
@@ -96,7 +99,8 @@ enum class ik_failure
     not_initialized,
     dimension_mismatch,
     non_finite_input,
-    unsupported_configuration
+    unsupported_configuration,
+    invalid_tolerance
 };
 
 /// Human-readable diagnostic for an ik_failure, for logging and binding
@@ -120,9 +124,11 @@ constexpr const char* message(ik_failure failure)
     case ik_failure::dimension_mismatch:
         return "Seed joint vector length does not match the chain's joint count";
     case ik_failure::non_finite_input:
-        return "Seed joint vector or target pose contains a NaN or infinite component";
+        return "Seed, target, tolerance or solver option contains a NaN or infinite value";
     case ik_failure::unsupported_configuration:
         return "Selection objective is not defined for this chain or characteristic length";
+    case ik_failure::invalid_tolerance:
+        return "A tolerance or solver option is negative";
     }
     return "Unknown ik_failure";
 }

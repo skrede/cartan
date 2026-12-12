@@ -131,8 +131,26 @@ def test_ik_failure_enum_values() -> None:
         "joint_limit_violation",
         "aborted",
         "unsupported_configuration",
+        "invalid_tolerance",
     ):
         assert hasattr(cartan.IkFailure, name), f"IkFailure missing variant {name}"
+
+
+@pytest.mark.parametrize(
+    "solver_fn",
+    [cartan.solve_ik, cartan.solve_ik_speed, cartan.solve_ik_robust],
+)
+def test_negative_tolerance_is_reported_as_invalid_tolerance(
+    planar_2r_chain: cartan.KinematicChain,
+    solver_fn: SolverFn,
+) -> None:
+    q_seed = np.zeros(planar_2r_chain.num_joints())
+    target = cartan.forward_kinematics(planar_2r_chain, np.array([0.3, 0.4]))
+
+    result = solver_fn(planar_2r_chain, target, q_seed, cartan.IkConfig(position_tol=-1e-6))
+
+    assert not result.converged
+    assert result.failure_reason == cartan.IkFailure.invalid_tolerance.name
 
 
 # ---------------------------------------------------------------------------

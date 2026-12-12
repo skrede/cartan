@@ -128,7 +128,8 @@ void register_ik(nb::module_& m)
         .value("dimension_mismatch",    cartan::ik_failure::dimension_mismatch)
         .value("non_finite_input",      cartan::ik_failure::non_finite_input)
         .value("unsupported_configuration",
-            cartan::ik_failure::unsupported_configuration);
+            cartan::ik_failure::unsupported_configuration)
+        .value("invalid_tolerance",     cartan::ik_failure::invalid_tolerance);
 
     // ------------------------------------------------------------------
     // IkConfig (kw-only ctor; def_rw on each field)

@@ -19,6 +19,7 @@
 #include "cartan/serial/ik/concepts/solve_concept.h"
 #include "cartan/serial/ik/detail/setup_validation.h"
 #include "cartan/serial/ik/detail/selection_metrics.h"
+#include "cartan/serial/ik/detail/criteria_validation.h"
 #include "cartan/serial/ik/solver/detail/halton_seed_generator.h"
 
 #include "cartan/lie/se3.h"
@@ -107,7 +108,7 @@ public:
         m_restart_index = static_cast<int>(options.halton_seed);
         reset_state(chain);
 
-        if (auto refused = refuse_setup(chain, target, q0); refused)
+        if (auto refused = refuse_setup(chain, target, q0, criteria); refused)
         {
             m_status = *refused;
             return;
@@ -235,11 +236,16 @@ private:
     std::optional<ik_status> refuse_setup(
         const chain_type& chain,
         const se3<scalar_type>& target,
-        const position_type& q0) const
+        const position_type& q0,
+        const convergence_criteria<scalar_type>& criteria) const
     {
         if (auto held = cartan::detail::validate_solve_inputs(chain, target, q0); !held)
         {
             return held.error();
+        }
+        if (auto refused = cartan::detail::criteria_status(criteria); refused)
+        {
+            return refused;
         }
         return cartan::detail::selection_admissibility(m_objective, chain, m_length);
     }
