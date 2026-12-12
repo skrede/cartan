@@ -32,9 +32,8 @@ using VectorXd = Eigen::Matrix<double, Eigen::Dynamic, 1>;
 
 /// Inner solve policies are RAW (NOT restart_wrapper-wrapped). The exhaustive
 /// runner is itself the restart loop: it constructs a fresh `Policy{}` per
-/// iteration at exhaustive_ik_runner.h:77. Wrapping the policy in
-/// restart_wrapper here would double the restart loop and silently degrade
-/// the multi-start budget. See CONTEXT.md correction C-08.
+/// restart. Wrapping the policy in restart_wrapper here would double the
+/// restart loop and silently degrade the multi-start budget.
 using ExSpeedInner   = cartan::projected_lm<KC, cartan::no_limits>;
 using ExRobustInner  = cartan::builtin_lbfgsb<KC, cartan::no_limits>;
 using ExSpeedRunner  = cartan::exhaustive_ik_runner<KC, ExSpeedInner>;

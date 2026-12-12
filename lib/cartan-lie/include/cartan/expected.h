@@ -106,7 +106,7 @@ namespace detail
 #  define CARTAN_ON_BAD_EXPECTED_ACCESS() ::cartan::detail::fail_stop()
 #endif
 
-[[noreturn]] inline void on_bad_expected_access() noexcept
+inline void on_bad_expected_access() noexcept
 {
     CARTAN_ON_BAD_EXPECTED_ACCESS();
     ::cartan::detail::assume_unreachable();

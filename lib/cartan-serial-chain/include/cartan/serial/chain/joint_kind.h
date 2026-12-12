@@ -77,6 +77,27 @@ namespace detail
 template <typename Scalar>
 inline constexpr Scalar k_axis_snap_tolerance_v = Scalar(1e-9);
 
+template <typename Scalar>
+bool snaps_to_unit(Scalar x)
+{
+    return std::abs(std::abs(x) - Scalar(1)) < k_axis_snap_tolerance_v<Scalar>;
+}
+
+template <typename Scalar>
+bool snaps_to_zero(Scalar x)
+{
+    return std::abs(x) < k_axis_snap_tolerance_v<Scalar>;
+}
+
+template <typename Scalar>
+joint_kind principal_kind(const vector3<Scalar>& d, joint_kind x, joint_kind y, joint_kind z)
+{
+    if (snaps_to_unit(d(0)) && snaps_to_zero(d(1)) && snaps_to_zero(d(2))) return x;
+    if (snaps_to_zero(d(0)) && snaps_to_unit(d(1)) && snaps_to_zero(d(2))) return y;
+    if (snaps_to_zero(d(0)) && snaps_to_zero(d(1)) && snaps_to_unit(d(2))) return z;
+    return joint_kind::general;
+}
+
 }
 
 /// Detect the joint_kind of a screw axis.
@@ -99,33 +120,18 @@ inline constexpr Scalar k_axis_snap_tolerance_v = Scalar(1e-9);
 template <typename Scalar>
 inline joint_kind detect_joint_kind(const screw_axis<Scalar>& axis)
 {
-    auto is_unit = [](Scalar x)
-    {
-        return std::abs(std::abs(x) - Scalar(1))
-               < detail::k_axis_snap_tolerance_v<Scalar>;
-    };
-    auto is_zero = [](Scalar x)
-    {
-        return std::abs(x) < detail::k_axis_snap_tolerance_v<Scalar>;
-    };
-
     const auto& w = axis.omega();
-
     if (axis.is_revolute())
     {
-        if (is_unit(w(0)) && is_zero(w(1)) && is_zero(w(2))) return joint_kind::revolute_x;
-        if (is_zero(w(0)) && is_unit(w(1)) && is_zero(w(2))) return joint_kind::revolute_y;
-        if (is_zero(w(0)) && is_zero(w(1)) && is_unit(w(2))) return joint_kind::revolute_z;
+        return detail::principal_kind(
+            w, joint_kind::revolute_x, joint_kind::revolute_y, joint_kind::revolute_z);
+    }
+    if (!detail::snaps_to_zero(w(0)) || !detail::snaps_to_zero(w(1)) || !detail::snaps_to_zero(w(2)))
+    {
         return joint_kind::general;
     }
-
-    if (!is_zero(w(0)) || !is_zero(w(1)) || !is_zero(w(2))) return joint_kind::general;
-
-    const auto& v = axis.v();
-    if (is_unit(v(0)) && is_zero(v(1)) && is_zero(v(2))) return joint_kind::prismatic_x;
-    if (is_zero(v(0)) && is_unit(v(1)) && is_zero(v(2))) return joint_kind::prismatic_y;
-    if (is_zero(v(0)) && is_zero(v(1)) && is_unit(v(2))) return joint_kind::prismatic_z;
-    return joint_kind::general;
+    return detail::principal_kind(
+        axis.v(), joint_kind::prismatic_x, joint_kind::prismatic_y, joint_kind::prismatic_z);
 }
 
 }

@@ -13,6 +13,7 @@
 #include "cartan/serial/ik/detail/setup_validation.h"
 #include "cartan/serial/ik/detail/criteria_validation.h"
 
+#include "cartan/serial/ik/solver/detail/solution_ranking.h"
 #include "cartan/serial/ik/solver/detail/halton_seed_generator.h"
 
 #include "cartan/lie/se3.h"
@@ -54,78 +55,19 @@ public:
             return result;
         }
 
-        halton_seed_generator<Chain> seed_gen{chain, seed};
-        std::vector<ik_result<scalar_type, joints>> validated;
+        auto validated = run_restarts(chain, target, seed, criteria, options.max_restarts, result);
+        if (result.failure)
+            return result;
 
-        for (int restart = 0; restart < options.max_restarts; ++restart)
-        {
-            position_type seed_q = (restart == 0) ? seed : seed_gen(restart - 1);
-
-            // Checked before the policy is handed the seed: one that does not
-            // validate for itself would already have read past it. No fresh seed
-            // repairs a caller's bad argument, so the enumeration returns here.
-            if (auto held = detail::validate_solve_inputs(chain, target, seed_q); !held)
-            {
-                result.restarts_attempted = restart + 1;
-                result.failure = detail::failure_reason_for(held.error());
-                return result;
-            }
-
-            Policy policy{};
-            policy.setup(chain, target, seed_q, criteria);
-
-            for (int i = 0; i < criteria.max_iterations_per_attempt; ++i)
-            {
-                auto step_res = step_one(policy, chain);
-                if (step_res.status != ik_status::running)
-                {
-                    if (step_res.status == ik_status::converged)
-                    {
-                        auto q = policy.solution();
-                        if (verify_solution(chain, target, q, criteria))
-                        {
-                            validated.push_back(ik_result<scalar_type, joints>{
-                                .solution = joint_state<scalar_type, joints>::from_position(q),
-                                .final_error_norm = policy.error_norm(),
-                                .iterations = policy.iterations(),
-                                .solver_index = restart
-                            });
-                        }
-                        else
-                        {
-                            ++result.fk_validations_failed;
-                        }
-                    }
-                    break;
-                }
-            }
-        }
-
-        result.restarts_attempted = options.max_restarts;
         result.solutions_before_dedup = static_cast<int>(validated.size());
-
-        // O(n^2) dedup: keep first-encountered per cluster
-        for (auto& candidate : validated)
-        {
-            bool is_dup = false;
-            for (const auto& kept : result.solutions)
-            {
-                if ((candidate.solution.position - kept.solution.position).norm()
-                    < options.dedup_tolerance)
-                {
-                    is_dup = true;
-                    break;
-                }
-            }
-            if (!is_dup)
-                result.solutions.push_back(std::move(candidate));
-        }
-
-        rank(result.solutions, seed, chain, options.ranking);
+        result.solutions = deduplicated(std::move(validated), options.dedup_tolerance);
+        detail::rank_solutions(result.solutions, seed, chain, options.ranking);
         return result;
     }
 
 private:
+    using solution_list = std::vector<ik_result<scalar_type, joints>>;
+
     static std::optional<ik_status> tolerance_refusal(const convergence_criteria<scalar_type>& criteria, const exhaustive_options<scalar_type>& options)
     {
         if (auto refused = detail::criteria_status(criteria))
@@ -135,51 +77,73 @@ private:
         return detail::tolerance_status<scalar_type>({options.dedup_tolerance});
     }
 
-    static void rank(
-        std::vector<ik_result<scalar_type, joints>>& solutions,
-        const position_type& seed,
-        const Chain& chain,
-        ranking_strategy strategy)
+    static solution_list run_restarts(const Chain& chain, const se3<scalar_type>& target, const position_type& seed,
+        const convergence_criteria<scalar_type>& criteria, int max_restarts, exhaustive_result<scalar_type, joints>& result)
     {
-        if (solutions.size() < 2)
-            return;
-
-        switch (strategy)
+        halton_seed_generator<Chain> seed_gen{chain, seed};
+        solution_list validated;
+        for (int restart = 0; restart < max_restarts; ++restart)
         {
-            case ranking_strategy::distance_to_seed:
-                std::ranges::sort(solutions, [&](const auto& a, const auto& b)
-                {
-                    return (a.solution.position - seed).norm()
-                         < (b.solution.position - seed).norm();
-                });
-                break;
-
-            case ranking_strategy::min_error:
-                std::ranges::sort(solutions, [](const auto& a, const auto& b)
-                {
-                    return a.final_error_norm < b.final_error_norm;
-                });
-                break;
-
-            case ranking_strategy::mid_range:
+            position_type seed_q = (restart == 0) ? seed : seed_gen(restart - 1);
+            // Checked before the policy is handed the seed: one that does not
+            // validate for itself would already have read past it. No fresh seed
+            // repairs a caller's bad argument, so the enumeration returns here.
+            if (auto held = detail::validate_solve_inputs(chain, target, seed_q); !held)
             {
-                position_type mid;
-                int n = chain.num_joints();
-                if constexpr (joints == dynamic)
-                    mid.resize(n);
-                for (int j = 0; j < n; ++j)
-                {
-                    auto lim = chain.limits()[static_cast<std::size_t>(j)];
-                    mid[j] = (lim.position_min() + lim.position_max()) / scalar_type(2);
-                }
-                std::ranges::sort(solutions, [&](const auto& a, const auto& b)
-                {
-                    return (a.solution.position - mid).norm()
-                         < (b.solution.position - mid).norm();
-                });
-                break;
+                result.restarts_attempted = restart + 1;
+                result.failure = detail::failure_reason_for(held.error());
+                return {};
             }
+            if (auto found = attempt(chain, target, seed_q, criteria, restart, result.fk_validations_failed))
+                validated.push_back(std::move(*found));
         }
+        result.restarts_attempted = max_restarts;
+        return validated;
+    }
+
+    static std::optional<ik_result<scalar_type, joints>> attempt(const Chain& chain, const se3<scalar_type>& target, const position_type& seed_q,
+        const convergence_criteria<scalar_type>& criteria, int restart, int& fk_validations_failed)
+    {
+        Policy policy{};
+        policy.setup(chain, target, seed_q, criteria);
+        if (!converges(policy, chain, criteria.max_iterations_per_attempt))
+            return std::nullopt;
+
+        auto q = policy.solution();
+        if (!verify_solution(chain, target, q, criteria))
+        {
+            ++fk_validations_failed;
+            return std::nullopt;
+        }
+        return ik_result<scalar_type, joints>{
+            .solution = joint_state<scalar_type, joints>::from_position(q),
+            .final_error_norm = policy.error_norm(),
+            .iterations = policy.iterations(),
+            .solver_index = restart};
+    }
+
+    static bool converges(Policy& policy, const Chain& chain, int max_iterations)
+    {
+        for (int i = 0; i < max_iterations; ++i)
+        {
+            auto status = step_one(policy, chain).status;
+            if (status != ik_status::running)
+                return status == ik_status::converged;
+        }
+        return false;
+    }
+
+    // O(n^2) dedup: keep first-encountered per cluster
+    static solution_list deduplicated(solution_list validated, scalar_type tolerance)
+    {
+        solution_list kept;
+        for (auto& candidate : validated)
+        {
+            auto duplicates = [&](const auto& k) { return (candidate.solution.position - k.solution.position).norm() < tolerance; };
+            if (std::ranges::none_of(kept, duplicates))
+                kept.push_back(std::move(candidate));
+        }
+        return kept;
     }
 };
 

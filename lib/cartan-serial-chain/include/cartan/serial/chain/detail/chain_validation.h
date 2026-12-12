@@ -29,7 +29,7 @@ bool moves_nothing(const Axis& axis)
 
 /// Throws std::invalid_argument, or stops the process where exceptions are
 /// disabled, so a refusal never compiles to a bare throw on such targets.
-[[noreturn]] inline void refuse_invalid_argument(const char* message)
+inline void refuse_invalid_argument(const char* message)
 {
 #if defined(__cpp_exceptions) || defined(_CPPUNWIND)
     throw std::invalid_argument(message);

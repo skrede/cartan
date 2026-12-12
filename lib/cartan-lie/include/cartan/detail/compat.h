@@ -20,7 +20,7 @@ namespace cartan
 namespace detail
 {
 
-[[noreturn]] inline void fail_stop() noexcept
+inline void fail_stop() noexcept
 {
 #if defined(__clang__) || defined(__GNUC__)
     __builtin_trap();
@@ -30,7 +30,7 @@ namespace detail
 #endif
 }
 
-[[noreturn]] inline void assume_unreachable() noexcept
+inline void assume_unreachable() noexcept
 {
 #if defined(__clang__) || defined(__GNUC__)
     __builtin_unreachable();
