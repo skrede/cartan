@@ -220,15 +220,15 @@ TEST_CASE("OPW: the error channel is reserved for genuine failures")
     CHECK(*result.error().workspace_distance > 0.0);
 }
 
-TEST_CASE("OPW: the sin(theta5) fold threshold sits in the empirical "
-          "fold-beats-naive crossover band")
+TEST_CASE("OPW: the sin(theta5) fold threshold lies between a point where "
+          "folding is no worse and one where the naive path wins")
 {
-    // The wrist-fold threshold is not inherited from the reference's hardcoded
-    // 1e-6; it is pinned by measuring where the fold path begins to beat the
-    // naive theta4/theta6 atan2 decomposition. Near the locus the naive path
-    // amplifies rounding as ~eps/|sin(theta5)|, while pinning theta4 = 0 injects
-    // an O(|sin(theta5)|) residual. Their worst-case FK errors cross in a narrow
-    // band; the default threshold must lie inside it.
+    // Near the locus the naive theta4/theta6 atan2 decomposition amplifies
+    // rounding as ~eps/|sin(theta5)|, while pinning theta4 = 0 injects an
+    // O(|sin(theta5)|) residual. The computed |sin(theta5)| is quantized there,
+    // so the sweep below records the trade-off rather than locating a crossover;
+    // the default threshold must sit below the reference's 1e-6, where the
+    // naive path is already more accurate.
     auto chain = fixtures::make_kr6_r900_opw_chain<double>();
     auto params = fixtures::kr6_r900_opw_parameters<double>();
 
@@ -297,9 +297,8 @@ TEST_CASE("OPW: the sin(theta5) fold threshold sits in the empirical "
                     d, f, n, f < n ? "fold" : "naive");
     }
 
-    // Bracket the crossover with an order-of-magnitude margin either side.
-    const double below = 5e-9;   // comfortably inside the fold-wins region
-    const double above = 5e-7;   // comfortably inside the naive-wins region
+    const double below = 5e-9;
+    const double above = 5e-7;
 
     auto [fb, nb] = worst_pair(below);
     INFO("below-band delta = " << below
@@ -313,8 +312,7 @@ TEST_CASE("OPW: the sin(theta5) fold threshold sits in the empirical "
          << " fold_worst = " << fa << " naive_worst = " << na);
     CHECK(na < fa);             // naive must win above the band
 
-    // The crossover therefore lies strictly inside (below, above); the pinned
-    // default must too.
+    // The pinned default lies strictly inside (below, above).
     CHECK(opw_6r_solver<decltype(chain)>::default_singularity_tolerance > below);
     CHECK(opw_6r_solver<decltype(chain)>::default_singularity_tolerance < above);
 }

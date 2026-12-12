@@ -814,9 +814,16 @@ in the chain's linear unit and `orientation()` an angle in radians; its
 thresholds `|sin(theta5)|`, a dimensionless quantity, below which the wrist fold
 path is taken; widening `verification` does not move that decision. Its default,
 `default_wrist_singularity_tolerance_v` (`2.5e-8`), is pinned empirically rather
-than copied from the reference implementation's `1e-6`; see the constant's
-comment in the header. The fold threshold was formerly a separate scalar
-argument of `make`; it is now a field of the bundle and validated with the
+than copied from the reference implementation's `1e-6`, which folds poses the
+naive decomposition answers one to three orders of magnitude more accurately.
+Near the locus the compared value is quantized in `double` (0, then `1.49e-8`,
+`2.11e-8`, `2.58e-8`, ...), so the default folds the poses that compute to the
+first three levels. It is not a measured crossover: no threshold on the
+computed value separates the poses where the fold is more accurate from those
+where it is not, and against folding only an exact zero the default changes the
+worst-case FK error by between -8% and +50% on the sweep recorded in the
+constant's comment in the header. The fold threshold was formerly a separate
+scalar argument of `make`; it is now a field of the bundle and validated with the
 rest, so a NaN, zero or negative threshold is refused. `length`, `direction` and
 `shoulder_singularity` are validated but not read. The lateral-offset cylinder
 guard inside `solve` takes no tolerance: it fires exactly when the wrist

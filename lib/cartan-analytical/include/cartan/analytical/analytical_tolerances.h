@@ -29,16 +29,17 @@ struct analytical_tolerances
 };
 
 /// Pinned empirically, not copied from the ortho-parallel reference
-/// implementation's hardcoded 1e-6. Near the wrist-singular locus the naive
-/// theta4/theta6 atan2 decomposition amplifies rounding as ~eps/|sin(theta5)|,
-/// while pinning theta4 = 0 injects an O(|sin(theta5)|) residual because that
-/// pin is exact only at |sin(theta5)| = 0. A worst-case FK-error sweep of the two
-/// paths against a fixed spherical-wrist arm, over many shoulder/elbow
-/// configurations, locates their crossover in the band |sin(theta5)| ~= 2.2e-8 ..
-/// 3.1e-8: above it the naive decomposition wins, below it the fold wins. This
-/// default sits inside that band. The reference's 1e-6 folds a whole decade where
-/// the naive path is more accurate; the swept value caps worst-case near-singular
-/// FK error two orders of magnitude lower.
+/// implementation's hardcoded 1e-6. Over 1000 KR6 R900 configurations at
+/// |sin(theta5)| >= 1e-7 the naive theta4/theta6 atan2 decomposition stays below
+/// 2.2e-8 worst-case FK error, while the fold's pinned theta4 = 0 leaves an
+/// O(|sin(theta5)|) residual of 2e-7 to 2e-6. Nearer the locus the compared
+/// sqrt(1 - m^2) is quantized in double to 0 or sqrt(k) * 2^-26 (1.49e-8,
+/// 2.11e-8, 2.58e-8, ...). Folding wins only below a true |sin(theta5)| of
+/// about 1.5e-8 (4.8e-8 against up to 6e-7 at 1e-9), but such poses can compute
+/// above 3.2e-8, as do poses near 4e-8 where the naive path wins, so no
+/// threshold isolates them. This default folds the first three levels; on the
+/// sweep it lowers no worst case by more than 8% against folding only an exact
+/// zero, and raises it by up to 1.5x between 2e-8 and 6e-8.
 template <typename Scalar>
 inline constexpr direction_tolerance<Scalar> default_wrist_singularity_tolerance_v{
     Scalar(2.5e-8)};

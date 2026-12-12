@@ -36,7 +36,7 @@ TEST_CASE("OPW: make() refuses a non-finite tolerance as such and a zero or "
     check_opw_tolerance_validation<float>();
 }
 
-TEST_CASE("OPW: the default wrist fold threshold is the measured crossover value")
+TEST_CASE("OPW: the default wrist fold threshold is 2.5e-8 at every scalar")
 {
     CHECK(kr6_solver::default_tolerances().wrist_singularity.value() == 2.5e-8);
     CHECK(kr6_solver::default_singularity_tolerance == 2.5e-8);
