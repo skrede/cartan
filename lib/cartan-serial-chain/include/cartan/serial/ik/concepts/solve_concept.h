@@ -11,20 +11,32 @@
 #include "cartan/serial/ik/ik_status.h"
 
 #include "cartan/lie/se3.h"
+
 #include "cartan/serial/chain/joint_state.h"
+#include "cartan/serial/chain/chain_concept.h"
 
 #include <concepts>
 
 namespace cartan
 {
 
+/// Concept for a limit enforcement policy over a chain: P::enforce<Chain> takes
+/// the chain's joint position by lvalue together with the chain's limits().
+template <typename P, typename Chain>
+concept limit_enforcement_policy = chain<Chain> && requires(
+    typename joint_state<typename Chain::scalar_type, Chain::joints>::position_type& q,
+    const Chain& c)
+{
+    P::template enforce<Chain>(q, c.limits());
+};
+
 /// Concept for a single-parameter IK solve policy.
 ///
 /// A conforming type S must expose:
-///   - S::chain_type    (the chain type, satisfying the chain concept)
-///   - S::scalar_type   (floating-point type)
-///   - S::joints        (static constexpr int, joint count or dynamic)
-///   - S::limits_type   (limit enforcement policy)
+///   - S::chain_type    (satisfying chain)
+///   - S::scalar_type   (the chain's scalar type)
+///   - S::joints        (static constexpr int, equal to the chain's joints)
+///   - S::limits_type   (a limit_enforcement_policy over the chain)
 ///
 /// And satisfy the step/query lifecycle interface parameterized by those traits.
 template <typename S>
@@ -34,7 +46,11 @@ concept solve_policy = requires
     typename S::scalar_type;
     typename S::limits_type;
     { S::joints } -> std::convertible_to<int>;
-} && requires(
+} && chain<typename S::chain_type>
+  && std::same_as<typename S::scalar_type, typename S::chain_type::scalar_type>
+  && (S::joints == S::chain_type::joints)
+  && limit_enforcement_policy<typename S::limits_type, typename S::chain_type>
+  && requires(
     S& s,
     const typename S::chain_type& chain,
     const se3<typename S::scalar_type>& target,

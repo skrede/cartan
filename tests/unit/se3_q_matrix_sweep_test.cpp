@@ -24,10 +24,7 @@
 // Oracle: the coefficient series carried to eight terms in long double. In the
 // swept range phi in [3e-4, 0.3] the omitted phi^16 term is far below long-double
 // epsilon, so this oracle is exact to long-double precision and is free of the
-// cancellation that plagues the closed form. Per the epsilon.h long-double bug
-// (its trait hands long double the *double* sqrt-epsilon), we take tolerances
-// straight from raw std::numeric_limits<long double>::epsilon() here, never the
-// detail::sqrt_epsilon_v<> trait.
+// cancellation that plagues the closed form.
 //
 // RECORDED SWEEP (max coefficient relative error vs oracle, this build; c2 is
 // the limiting coefficient):

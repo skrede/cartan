@@ -585,8 +585,14 @@ concept chain = requires(const C& c, int i)
     { c.home() } -> std::convertible_to<const se3<typename C::scalar_type>&>;
     { c.num_joints() } -> std::convertible_to<int>;
     { c.axis(i) } -> std::convertible_to<screw_axis<typename C::scalar_type>>;
-    { c.axes() };
-    { c.limits() };
+    { c.axes() } -> std::ranges::random_access_range;
+    { c.limits() } -> std::ranges::random_access_range;
+    requires std::ranges::sized_range<decltype(c.axes())>;
+    requires std::ranges::sized_range<decltype(c.limits())>;
+    requires std::convertible_to<std::ranges::range_value_t<decltype(c.axes())>,
+        screw_axis<typename C::scalar_type>>;
+    requires std::convertible_to<std::ranges::range_value_t<decltype(c.limits())>,
+        joint_limits<typename C::scalar_type>>;
 };
 ```
 
@@ -596,6 +602,13 @@ joint count, per-element axis access, and bulk axes / limits access. Both
 `kinematic_chain` and `static_chain` satisfy the concept; downstream
 templates accept any conforming chain type without binding to one of the
 two in-tree implementations.
+
+`axes()` and `limits()` must each return a sized random-access range whose
+elements convert to `screw_axis<scalar_type>` and `joint_limits<scalar_type>`
+respectively, because FK, the Jacobian and the solvers index them by joint. A
+type whose `axes()` or `limits()` returns anything else, an `int` or a range of
+the wrong element type, does not satisfy `chain`, so naming a solver on it is
+rejected where it is named rather than deep inside the solver's implementation.
 
 ## storage_trait
 

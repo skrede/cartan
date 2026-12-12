@@ -29,7 +29,7 @@ See [IK Methods](../background/ik-methods.md) | [IK Composition Guide](../guides
 | `cartan::condition_number`, `manipulability`, `isotropy`, `is_near_singular` | `#include <cartan/serial/fk/singularity_analysis.h>` |
 | `cartan::singular_values` | `#include <cartan/serial/fk/singular_spectrum.h>` |
 | `cartan::singularity_failure` | `#include <cartan/serial/fk/singularity_failure.h>` |
-| `cartan::solve_policy` concept, `cartan::step_one` | `#include <cartan/serial/ik/concepts/solve_concept.h>` |
+| `cartan::solve_policy` and `cartan::limit_enforcement_policy` concepts, `cartan::step_one` | `#include <cartan/serial/ik/concepts/solve_concept.h>` |
 | `cartan::no_limits`, `cartan::clamp_limits`, `cartan::null_space_limits` | `#include <cartan/serial/ik/policy/limits_policy.h>` |
 | `cartan::error_weight` | `#include <cartan/serial/ik/policy/error_weight.h>` |
 | `cartan::lm` (alias for `builtin_lm`) | `#include <cartan/serial/ik/solver/lm.h>` |
@@ -255,6 +255,14 @@ auto solver = cartan::make_solver<MyChain>()
 ```cpp
 namespace cartan {
 
+template <typename P, typename Chain>
+concept limit_enforcement_policy = chain<Chain> && requires(
+    typename joint_state<typename Chain::scalar_type, Chain::joints>::position_type& q,
+    const Chain& c)
+{
+    P::template enforce<Chain>(q, c.limits());
+};
+
 template <typename S>
 concept solve_policy = requires
 {
@@ -262,7 +270,11 @@ concept solve_policy = requires
     typename S::scalar_type;
     typename S::limits_type;
     { S::joints } -> std::convertible_to<int>;
-} && requires(
+} && chain<typename S::chain_type>
+  && std::same_as<typename S::scalar_type, typename S::chain_type::scalar_type>
+  && (S::joints == S::chain_type::joints)
+  && limit_enforcement_policy<typename S::limits_type, typename S::chain_type>
+  && requires(
     S& s,
     const typename S::chain_type& chain,
     const se3<typename S::scalar_type>& target,
@@ -283,7 +295,13 @@ concept solve_policy = requires
 ```
 
 A conforming policy exposes `chain_type`, `scalar_type`, `joints`, and
-`limits_type`. The `step(chain, int N) -> step_result<Scalar>` method drives
+`limits_type`, and they must agree with each other: `chain_type` satisfies
+`chain`, `scalar_type` is the chain's scalar type, `joints` equals the chain's
+`joints`, and `limits_type` satisfies `limit_enforcement_policy` over the chain,
+that is, `limits_type::enforce<chain_type>(q, chain.limits())` accepts the
+chain's joint position by lvalue. `no_limits`, `clamp_limits` and
+`null_space_limits` all do. A policy that disagrees with its chain is rejected
+by the concept instead of failing inside the runner. The `step(chain, int N) -> step_result<Scalar>` method drives
 the solver for up to `N` algorithmic work units forward and returns the
 status plus the metrics (`units_consumed`, `error_norm`). The runner
 accumulates `units_consumed` against `convergence_criteria::max_total_work_units`.

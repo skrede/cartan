@@ -9,9 +9,11 @@
 /// scalar type, and compile-time joint count constant.
 
 #include "cartan/serial/chain/screw_axis.h"
+#include "cartan/serial/chain/joint_limits.h"
 
 #include "cartan/lie/se3.h"
 
+#include <ranges>
 #include <concepts>
 
 namespace cartan
@@ -25,8 +27,11 @@ namespace cartan
 ///   - home(): the end-effector home configuration (M matrix)
 ///   - num_joints(): runtime joint count
 ///   - axis(i): per-element screw axis access
-///   - axes(): bulk screw axis container (unconstrained return type)
-///   - limits(): bulk joint limits container (unconstrained return type)
+///   - axes(): a sized random-access range of screw axes
+///   - limits(): a sized random-access range of joint limits
+///
+/// The range requirements are what the implementations index, so a type that
+/// fails them is rejected here rather than inside a solver.
 template <typename C>
 concept chain = requires(const C& c, int i)
 {
@@ -35,8 +40,14 @@ concept chain = requires(const C& c, int i)
     { c.home() } -> std::convertible_to<const se3<typename C::scalar_type>&>;
     { c.num_joints() } -> std::convertible_to<int>;
     { c.axis(i) } -> std::convertible_to<screw_axis<typename C::scalar_type>>;
-    { c.axes() };
-    { c.limits() };
+    { c.axes() } -> std::ranges::random_access_range;
+    { c.limits() } -> std::ranges::random_access_range;
+    requires std::ranges::sized_range<decltype(c.axes())>;
+    requires std::ranges::sized_range<decltype(c.limits())>;
+    requires std::convertible_to<std::ranges::range_value_t<decltype(c.axes())>,
+        screw_axis<typename C::scalar_type>>;
+    requires std::convertible_to<std::ranges::range_value_t<decltype(c.limits())>,
+        joint_limits<typename C::scalar_type>>;
 };
 
 }

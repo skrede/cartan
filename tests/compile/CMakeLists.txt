@@ -1,3 +1,7 @@
+if (CARTAN_HAS_WNO_C2Y_EXTENSIONS)
+    list(APPEND CARTAN_WARNING_FLAGS -Wno-c2y-extensions)
+endif ()
+
 cmake_language(DEFER CALL cartan_warn_directory_targets)
 
 add_executable(include_test include_test.cpp)
@@ -30,6 +34,24 @@ add_test(NAME no_exceptions_factory_test COMMAND no_exceptions_factory_test)
 add_executable(exceptions_factory_parity_test no_exceptions_factory_test.cpp)
 target_link_libraries(exceptions_factory_parity_test PRIVATE cartan::cartan)
 add_test(NAME exceptions_factory_parity_test COMMAND exceptions_factory_parity_test)
+
+add_executable(long_double_instantiation_test long_double_instantiation_test.cpp)
+target_link_libraries(long_double_instantiation_test PRIVATE cartan::cartan Catch2::Catch2WithMain)
+add_test(NAME long_double_instantiation_test COMMAND long_double_instantiation_test)
+
+add_executable(concept_strictness_test concept_strictness_test.cpp)
+target_link_libraries(concept_strictness_test PRIVATE cartan::cartan)
+add_test(NAME concept_strictness_test COMMAND concept_strictness_test)
+
+# The near-miss also failed to compile before the concepts were tightened, deep
+# in the seed generator, so the test checks what the diagnostic says rather than
+# only that the build failed. It drives the build tool, hence RUN_SERIAL.
+add_executable(concept_near_miss EXCLUDE_FROM_ALL concept_near_miss.cpp)
+target_link_libraries(concept_near_miss PRIVATE cartan::cartan)
+add_test(NAME concept_rejection_names_the_constraint
+    COMMAND ${CMAKE_COMMAND} -DBUILD_DIR=${CMAKE_BINARY_DIR} -DTARGET=concept_near_miss
+            -DCONFIG=$<CONFIG> -P ${CMAKE_CURRENT_SOURCE_DIR}/expect_concept_rejection.cmake)
+set_tests_properties(concept_rejection_names_the_constraint PROPERTIES RUN_SERIAL TRUE TIMEOUT 300)
 
 # Compile-fail test infrastructure
 # Each test should FAIL to compile. If it compiles, that's a test failure.

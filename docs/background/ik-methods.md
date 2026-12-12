@@ -279,7 +279,10 @@ concept solve_policy = requires(S& s, ...) {
 ```
 
 The concept also requires the member types `chain_type`, `scalar_type`,
-`limits_type`, and the `joints` count so the runner can specialize on the chain.
+`limits_type`, and the `joints` count so the runner can specialize on the chain,
+and requires them to agree: `chain_type` satisfies `chain`, `scalar_type` and
+`joints` match the chain's, and `limits_type` can enforce the chain's limits on
+its joint position (`limit_enforcement_policy`).
 
 ### Cooperative Scheduling
 
