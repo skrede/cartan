@@ -129,7 +129,7 @@ def _draw_q(chain: cartan.KinematicChain, rng: np.random.Generator) -> np.ndarra
 
 
 # ---------------------------------------------------------------------------
-# AnalyticalStatus enum: spot-check the 5 variants and assert no legacy names.
+# AnalyticalStatus enum: spot-check the 7 variants and assert no legacy names.
 # ---------------------------------------------------------------------------
 
 
@@ -140,6 +140,8 @@ def test_analytical_status_enum_values() -> None:
         "degenerate_geometry",
         "singular_configuration",
         "verification_failed",
+        "non_finite_input",
+        "invalid_tolerance",
     ):
         assert hasattr(cartan.AnalyticalStatus, name), (
             f"AnalyticalStatus missing variant {name}"

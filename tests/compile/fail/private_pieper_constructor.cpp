@@ -32,6 +32,6 @@ int main()
     const auto chain = *chain_type::make(home, axes, limits);
 
     cartan::pieper_6r_solver<chain_type> solver(
-        chain, cartan::default_verification_tolerance_v<scalar>, wrist);
+        chain, cartan::pieper_6r_solver<chain_type>::default_tolerances(), wrist);
     return solver.solve(home).has_value() ? 0 : 1;
 }

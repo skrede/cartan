@@ -29,6 +29,7 @@ See [IK Methods](../background/ik-methods.md) | [PoE Kinematics](../background/p
 | `cartan::paden_kahan_2_result`, `paden_kahan_3_result` | `#include <cartan/analytical/paden_kahan.h>` |
 | `cartan::analytical_result`, `analytical_error`, `analytical_failure` | `#include <cartan/analytical/analytical_types.h>` |
 | `cartan::length_tolerance`, `direction_tolerance`, `verification_tolerance` | `#include <cartan/analytical/analytical_types.h>` |
+| `cartan::analytical_tolerances`, `default_wrist_singularity_tolerance_v` | `#include <cartan/analytical/analytical_tolerances.h>` |
 | `cartan::analytical_solver` concept | `#include <cartan/analytical/analytical_solver.h>` |
 
 ## Result Types
@@ -111,7 +112,8 @@ enum class analytical_failure
     degenerate_geometry,
     singular_configuration,
     verification_failed,
-    non_finite_input
+    non_finite_input,
+    invalid_tolerance
 };
 
 constexpr const char* message(analytical_failure failure);
@@ -128,7 +130,11 @@ constexpr const char* message(analytical_failure failure);
   solution exists.
 - `non_finite_input` — an input or candidate joint value is NaN or infinite.
   Named to match `chain_failure::non_finite_input` and
-  `ik_failure::non_finite_input`, which name the same defect.
+  `ik_failure::non_finite_input`, which name the same defect. A NaN or
+  infinite tolerance handed to a factory is reported under this name too.
+- `invalid_tolerance` — a tolerance handed to a factory is zero or negative.
+  No analytical gate has a meaning at zero: the FK back-check accepts a
+  residual strictly below its bound, so a zero there rejects every candidate.
 
 `message()` returns a static diagnostic string; it allocates nothing.
 
@@ -180,6 +186,10 @@ epsilons, below what a `float` forward map reconstructs, so at that value a
 `float` default is `1e-4` and is backed by a recorded sweep in
 `tests/unit/analytical_float_tolerance_sweep_test.cpp`. Every other scalar keeps
 `1e-6`. The Python bindings are `double`-only, so no Python default changes.
+The specialization widens the FK back-check and the make-time geometry gates
+that share its position threshold; it reaches another gate only where a
+solver's `default_tolerances()` copies it there, as the Pieper solver's does for
+its subproblem length gates and its shoulder gate.
 
 A tolerance is named for the quantity it measures. `verification_tolerance`
 carries the FK back-check's position (linear unit) and orientation (radians, as
@@ -187,7 +197,8 @@ the norm of the residual rotation vector) thresholds separately. The shared FK
 back-check every analytical solver filters its candidates through takes one of
 these as a **required** parameter with no default, so a solver that holds an
 acceptance tolerance and forgets to forward it does not compile; each of the
-four solvers stores one and forwards it.
+four solvers stores one, directly or as the `verification` field of an
+`analytical_tolerances` bundle, and forwards it.
 
 **`length_tolerance` is relative, `direction_tolerance` is absolute.** A
 `length_tolerance` residual is compared against `value()` scaled by the larger
@@ -213,6 +224,60 @@ there reaches the constant's own magnitude, so instantiating the *asymmetric*
 wrist path (the branch that reaches `paden_kahan_1_direction`) at `float` is
 not supported until the constant is re-measured for it. This is documented, not
 enforced: a `float` solver still instantiates and runs.
+
+### analytical_tolerances
+
+<!-- cartan:unbuilt kind=declaration -->
+```cpp
+template <typename Scalar>
+struct analytical_tolerances
+{
+    verification_tolerance<Scalar> verification;
+    length_tolerance<Scalar> length;
+    direction_tolerance<Scalar> direction;
+    length_tolerance<Scalar> shoulder_singularity;
+    direction_tolerance<Scalar> wrist_singularity;
+};
+
+template <typename Scalar>
+inline constexpr direction_tolerance<Scalar> default_wrist_singularity_tolerance_v{
+    Scalar(2.5e-8)};
+```
+
+One threshold per gate, so widening one gate moves no other. A pure aggregate
+with no defaults of its own: start from the solver's `default_tolerances()` and
+replace the field you mean to change.
+
+| Field | Gate that reads it |
+| --- | --- |
+| `verification` | the FK back-check; its `position()` also bounds the make-time geometry gates |
+| `length` | the Paden-Kahan length gates (subproblems 2 and 3), relative to the working radius |
+| `direction` | the Paden-Kahan direction gates (`paden_kahan_1_direction` in the Pieper wrist) |
+| `shoulder_singularity` | the Pieper shoulder cylinder, compared absolutely against the wrist center's distance from the first axis |
+| `wrist_singularity` | the bound on `abs(sin(theta5))` below which the ortho-parallel wrist is singular; validated but not read by the Pieper and 3R solvers |
+
+The make-time geometry gates read `verification.position()` on purpose: a
+chain admitted at the back-check's own position threshold is guaranteed at
+least one branch that verifies to it, and a separate field would break that
+guarantee.
+
+`pieper_6r_solver::make` and `spatial_3r_solver::make` validate every field
+before any geometry check: a NaN or infinite value is
+`analytical_failure::non_finite_input`, and a zero or negative one is
+`analytical_failure::invalid_tolerance`. The non-finite test runs first, so a
+bundle holding both a NaN and a negative value is reported as non-finite.
+
+The Pieper solver's `default_tolerances()` ties its length and shoulder gates to
+the back-check's position threshold, so the `float` widening reaches them; the
+3R solver keeps the module length default at every scalar:
+
+| Field | Pieper, `double` | Pieper, `float` | 3R, `double` | 3R, `float` |
+| --- | --- | --- | --- | --- |
+| `verification` | `(1e-6, 1e-6)` | `(1e-4, 1e-4)` | `(1e-6, 1e-6)` | `(1e-4, 1e-4)` |
+| `length` | `1e-6` | `1e-4` | `1e-6` | `1e-6` |
+| `direction` | `1e-6` | `1e-6` | `1e-6` | `1e-6` |
+| `shoulder_singularity` | `1e-6` | `1e-4` | `1e-6` | `1e-4` |
+| `wrist_singularity` | `2.5e-8` | `2.5e-8` | `2.5e-8` | `2.5e-8` |
 
 ### paden_kahan_2_result
 
@@ -535,26 +600,29 @@ Decomposition:
 ```cpp
 static cartan::expected<spatial_3r_solver, analytical_error<scalar_type>>
 make(const chain_type& chain,
-     verification_tolerance<scalar_type> tolerance
-         = default_verification_tolerance_v<scalar_type>);
+     analytical_tolerances<scalar_type> tolerances = default_tolerances());
+
+static constexpr analytical_tolerances<scalar_type> default_tolerances();
 ```
 
-The only public construction path. Rejects, with
+The only public construction path. It first validates `tolerances` (see
+[analytical_tolerances](#analytical_tolerances)), then rejects, with
 `analytical_failure::degenerate_geometry` and no `workspace_distance`:
 
 | Rejected chain | Why the derivation needs it |
 | --- | --- |
 | not exactly three joints, or a non-revolute joint | the decomposition is a three-revolute one |
 | first two axes parallel (their cross product at or below `sqrt(epsilon)`) | a parallel pair has no meeting point, and the closest-approach helpers answer one with a fallback point rather than reporting, so this is tested first |
-| first two axes further apart than `tolerance.position()` at closest approach | subproblem 2 references both axes to their meeting point |
-| home end-effector within `tolerance.position()` of the third axis | the distance constraint of subproblem 3 is then met by every angle or by none |
+| first two axes further apart than `tolerances.verification.position()` at closest approach | subproblem 2 references both axes to their meeting point |
+| home end-effector within `tolerances.verification.position()` of the third axis | the distance constraint of subproblem 3 is then met by every angle or by none |
 
 An admitted chain captures the chain by value for use during `solve` and derives
-the meeting point of the first two axes once, rather than on every solve. The
-tolerance's `position()` field bounds the FK back-check's position residual;
-`orientation()` is unused, because this solver solves position only. It is not
-forwarded to the subproblems, which apply the module's default
-`length_tolerance`.
+the meeting point of the first two axes once, rather than on every solve.
+`verification.position()` bounds the FK back-check's position residual;
+`verification.orientation()` is unused, because this solver solves position
+only. Subproblems 2 and 3 read `length`, whose default is
+`default_length_tolerance_v` (`1e-6`) at every scalar. `direction`,
+`shoulder_singularity` and `wrist_singularity` are validated but not read.
 
 ### Method
 
@@ -629,24 +697,29 @@ Decomposition:
 ```cpp
 static cartan::expected<pieper_6r_solver, analytical_error<scalar_type>>
 make(const chain_type& chain,
-     verification_tolerance<scalar_type> tolerance
-         = default_verification_tolerance_v<scalar_type>);
+     analytical_tolerances<scalar_type> tolerances = default_tolerances());
+
+static constexpr analytical_tolerances<scalar_type> default_tolerances();
 ```
 
 The constructor is private and `make` is the only way in, so a chain the
-Pieper decomposition does not support cannot reach a solver. `make` requires
-six revolute joints and judges both geometric preconditions — the
+Pieper decomposition does not support cannot reach a solver. `make` first
+validates `tolerances` (see [analytical_tolerances](#analytical_tolerances)),
+then requires six revolute joints and judges both geometric preconditions — the
 shoulder-axis gap between joints 1 and 2, and the sphericity of the joint-4/5/6
-wrist — against `position()`, the same threshold the FK back-check applies, so
-an admitted chain yields at least one branch that verifies to the bound the
-caller asked for. A chain failing any of these is rejected with
+wrist — against `verification.position()`, the same threshold the FK back-check
+applies, so an admitted chain yields at least one branch that verifies to the
+bound the caller asked for. A chain failing any of these is rejected with
 `degenerate_geometry` and no magnitude.
 
 The solver captures the chain by value and pre-computes the wrist-center
-geometry from the wrist center `make` already derived. The tolerance's
-`position()` field is a distance in the chain's linear unit and `orientation()`
-an angle in radians; the FK back-check compares each residual against its own
-field, so a length never gates an angle.
+geometry from the wrist center `make` already derived. Each solve-time gate
+reads its own field: the shoulder cylinder `shoulder_singularity`, subproblems
+2 and 3 `length`, the two wrist subproblem-1 calls `direction`, and the FK
+back-check `verification`, whose `position()` is a distance in the chain's
+linear unit and `orientation()` an angle in radians. Widening the back-check
+alone moves no other gate: on the ABB IRB 120, widening only `verification` to
+`(3e-3, 3e-3)` leaves a 2048-pose sweep fully solved.
 
 Admission promises **one** verifying branch, not all eight. Measured on a
 near-spherical family whose wrist axes miss the common center by `d`, the
@@ -739,7 +812,7 @@ argument and cannot spell the two-field type. Prefer
 ## Edge Cases
 
 - **Pieper-incompatible 6R geometry:** If the shoulder axes do not intersect
-  or the last three axes do not meet within `tolerance.position()`,
+  or the last three axes do not meet within `tolerances.verification.position()`,
   `pieper_6r_solver::make` (and so `solve_6r`) returns
   `analytical_failure::degenerate_geometry` and no solver is built. For such
   mechanisms, use `opw_6r_solver` where its geometry applies, or fall back to
@@ -755,6 +828,9 @@ argument and cannot spell the two-field type. Prefer
   orientation residual against `orientation()`. If all candidates fail
   verification, the solver returns
   `analytical_failure::verification_failed`.
+- **Invalid tolerances:** `pieper_6r_solver::make` and `spatial_3r_solver::make`
+  refuse a NaN or infinite tolerance as `non_finite_input` and a zero or
+  negative one as `invalid_tolerance`, before any geometry check.
 
 ## See also
 

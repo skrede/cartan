@@ -46,7 +46,8 @@ enum class py_analytical_status : int
     degenerate_geometry,
     singular_configuration,
     verification_failed,
-    non_finite_input
+    non_finite_input,
+    invalid_tolerance
 };
 
 inline py_analytical_status to_py_status(cartan::analytical_failure f)
@@ -63,6 +64,8 @@ inline py_analytical_status to_py_status(cartan::analytical_failure f)
             return py_analytical_status::verification_failed;
         case cartan::analytical_failure::non_finite_input:
             return py_analytical_status::non_finite_input;
+        case cartan::analytical_failure::invalid_tolerance:
+            return py_analytical_status::invalid_tolerance;
     }
     return py_analytical_status::degenerate_geometry;
 }

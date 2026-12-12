@@ -1,5 +1,6 @@
 #include "../support/kinematics_helpers.h"
 #include "../support/joint_limits_helpers.h"
+#include "../support/analytical_tolerance_helpers.h"
 
 #include "cartan/analytical.h"
 #include "cartan/serial_chain.h"
@@ -10,6 +11,7 @@
 #include <catch2/matchers/catch_matchers_floating_point.hpp>
 
 #include <cmath>
+#include <limits>
 #include <vector>
 #include <numbers>
 
@@ -17,8 +19,16 @@ using namespace cartan;
 using Catch::Matchers::WithinAbs;
 
 static constexpr double check_tolerance = 1e-6;
+/// No computed residual is below it, and unlike zero the factory accepts it.
+static constexpr double smallest = std::numeric_limits<double>::denorm_min();
 
 using zyz_3r_chain = static_chain<double, revolute_z, revolute_y, revolute_z>;
+using zyz_3r_float = static_chain<float, revolute_z, revolute_y, revolute_z>;
+
+static analytical_tolerances<double> back_check_at(double position, double orientation)
+{
+    return testing::verified_to<spatial_3r_solver<zyz_3r_chain>>(verification_tolerance<double>(position, orientation));
+}
 
 /// Build a ZYZ 3R chain with axes 1 and 2 intersecting at the origin.
 /// Joint 0: revolute_z through origin.
@@ -222,8 +232,7 @@ TEST_CASE("3R solver: the acceptance length gates the shoulder gap before the "
     REQUIRE_FALSE(at_default.has_value());
     CHECK(at_default.error().reason == analytical_failure::degenerate_geometry);
 
-    auto at_loose = spatial_3r_solver<zyz_3r_chain>::make(
-        chain, verification_tolerance<double>(1e-2, 1e-2));
+    auto at_loose = spatial_3r_solver<zyz_3r_chain>::make(chain, back_check_at(1e-2, 1e-2));
     REQUIRE(at_loose.has_value());
     auto result = at_loose->solve(target);
     REQUIRE(result.has_value());
@@ -243,16 +252,16 @@ TEST_CASE("3R solver: the acceptance length gates the shoulder gap before the "
 TEST_CASE("3R solver: the configured acceptance tolerance reaches the FK "
           "back-check, position field first")
 {
-    // Same shape as the 2R case: this solver checks position only, so a zero
-    // position field must refuse every candidate while a zero orientation field
-    // leaves them all standing. One field at a time -- a pair of zeros would be
-    // satisfied by either and pin neither.
+    // Same shape as the 2R case: this solver checks position only, so the
+    // smallest positive position field must refuse every candidate while the
+    // same orientation field leaves them all standing. One field at a time -- a
+    // pair of them would be satisfied by either and pin neither.
     auto chain = make_3r_chain(0.5, 0.3);
     Eigen::Vector3d q_known;
     q_known << 0.3, 0.5, -0.2;
     auto target = testing::fk_at(chain, q_known).end_effector;
 
-    auto solve_at = [&](verification_tolerance<double> acceptance)
+    auto solve_at = [&](analytical_tolerances<double> acceptance)
     {
         auto solver = spatial_3r_solver<zyz_3r_chain>::make(chain, acceptance);
         REQUIRE(solver.has_value());
@@ -265,13 +274,13 @@ TEST_CASE("3R solver: the configured acceptance tolerance reaches the FK "
     REQUIRE(at_default.has_value());
     REQUIRE(at_default->count > 0);
 
-    auto lax_position = solve_at(verification_tolerance<double>(1e-2, 0.0));
+    auto lax_position = solve_at(back_check_at(1e-2, smallest));
     REQUIRE(lax_position.has_value());
     CHECK(lax_position->count == at_default->count);
 
-    auto zero_position = solve_at(verification_tolerance<double>(0.0, 1e-2));
-    REQUIRE_FALSE(zero_position.has_value());
-    CHECK(zero_position.error().reason == analytical_failure::verification_failed);
+    auto tight_position = solve_at(back_check_at(smallest, 1e-2));
+    REQUIRE_FALSE(tight_position.has_value());
+    CHECK(tight_position.error().reason == analytical_failure::verification_failed);
 }
 
 // The decomposition rotates about the point where the first two axes meet, and
@@ -398,4 +407,36 @@ TEST_CASE("3R solver: shoulder axes meeting away from their stored points are so
         CHECK((fk.end_effector.translation() - target.translation()).norm()
             < check_tolerance);
     }
+}
+
+
+TEST_CASE("3R solver: make() refuses a non-finite tolerance as such and a zero or "
+          "negative one as invalid, before any geometry check")
+{
+    using testing::unwrap, fixtures::make_skew_shoulder_3r;
+    testing::check_tolerance_validation<spatial_3r_solver<zyz_3r_chain>>(unwrap(make_skew_shoulder_3r(1e-2), "skew 3R"));
+    testing::check_tolerance_validation<spatial_3r_solver<zyz_3r_float>>(unwrap(make_skew_shoulder_3r(1e-2f), "skew 3R"));
+}
+
+TEST_CASE("3R solver: the default length is the module default at both scalars")
+{
+    CHECK(spatial_3r_solver<zyz_3r_chain>::default_tolerances().length.value() == 1e-6);
+    CHECK(spatial_3r_solver<zyz_3r_float>::default_tolerances().length.value() == 1e-6f);
+}
+
+TEST_CASE("3R solver: the subproblem gates read the length field, not the "
+          "back-check")
+{
+    // The third subproblem's reach test is fixed at a root-epsilon bound, so the
+    // length field shows where a subproblem judges its own residual: at the
+    // smallest positive threshold none passes and no candidate is placed.
+    auto chain = make_3r_chain(0.5, 0.3);
+    const auto target = testing::fk_at(chain, Eigen::Vector3d(0.3, 0.5, -0.2)).end_effector;
+    using solver_type = spatial_3r_solver<zyz_3r_chain>;
+    REQUIRE(solver_type::make(chain)->solve(target).has_value());
+    CHECK(solver_type::make(chain, back_check_at(3e-3, 3e-3))->solve(target).has_value());
+
+    auto length = solver_type::default_tolerances();
+    length.length = length_tolerance<double>(smallest);
+    CHECK_FALSE(solver_type::make(chain, length)->solve(target).has_value());
 }

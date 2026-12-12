@@ -1,5 +1,6 @@
 #include "../support/kinematics_helpers.h"
 #include "../support/joint_limits_helpers.h"
+#include "../support/analytical_tolerance_helpers.h"
 
 #include "cartan/analytical.h"
 #include "cartan/serial_chain.h"
@@ -28,7 +29,7 @@ static constexpr double check_tolerance = 1e-6;
 template <typename Chain>
 pieper_6r_solver<Chain> made(
     const Chain& chain,
-    verification_tolerance<double> tol = default_verification_tolerance_v<double>)
+    analytical_tolerances<double> tol = pieper_6r_solver<Chain>::default_tolerances())
 {
     auto solver = pieper_6r_solver<Chain>::make(chain, tol);
     REQUIRE(solver.has_value());
@@ -65,6 +66,18 @@ using zyy_zyz_6r_chain = static_chain<double, revolute_z, revolute_y, revolute_y
     revolute_z, revolute_y, revolute_z>;
 using zyy_zyx_6r_chain = static_chain<double, revolute_z, revolute_y, revolute_y,
     revolute_z, revolute_y, revolute_x>;
+
+/// Pieper's default bundle with only the back-check's thresholds replaced. The
+/// double defaults do not depend on the chain type.
+static analytical_tolerances<double> back_check_at(double position, double orientation)
+{
+    return testing::verified_to<pieper_6r_solver<zyy_zyz_6r_chain>>(
+        verification_tolerance<double>(position, orientation));
+}
+
+/// The smallest positive threshold: no computed residual is below it, and
+/// unlike zero the factory accepts it.
+static constexpr double smallest = std::numeric_limits<double>::denorm_min();
 
 /// Build a PUMA-type 6R chain with Pieper geometry.
 ///
@@ -263,9 +276,9 @@ TEST_CASE("6R Pieper: a target whose branches are all rejected reports a failed 
           "verification")
 {
     // A target inside the reachable set, taken straight from the chain's own FK,
-    // with the orientation field of the acceptance tolerance driven to zero: the
-    // subproblems still place every branch, and the back-check refuses all of
-    // them because no residual rotation is below zero. Pre-fix the terminal
+    // with the orientation field of the acceptance tolerance driven to the
+    // smallest positive value: the subproblems still place every branch, and the
+    // back-check refuses all of them because no residual rotation is below it. Pre-fix the terminal
     // report called that target unreachable and handed back 0.2632769720, the
     // displacement between the requested and home wrist centers -- a number that
     // certifies nothing about the workspace and is not a deficit at any
@@ -279,8 +292,7 @@ TEST_CASE("6R Pieper: a target whose branches are all rejected reports a failed 
     // about it is out of reach.
     REQUIRE(made(chain).solve(target).has_value());
 
-    auto result = made(
-        chain, verification_tolerance<double>(1e-6, 0.0)).solve(target);
+    auto result = made(chain, back_check_at(1e-6, smallest)).solve(target);
 
     REQUIRE_FALSE(result.has_value());
     CHECK(result.error().reason == analytical_failure::verification_failed);
@@ -294,16 +306,17 @@ TEST_CASE("6R Pieper: a target for which no branch was placed is not a failed "
     // branch for any theta3, where there is no rejected candidate to report at
     // all. Pre-fix that path claimed a failed verification, which the enum
     // documents as candidates existing and none surviving: a false attestation
-    // in place of the false certification it replaced. Driving it needs a
-    // position field of zero, since no residual is below zero and the
+    // in place of the false certification it replaced. Driving it needs the
+    // smallest positive length threshold, since no residual is below it and the
     // subproblem then places nothing.
     auto chain = make_puma_chain();
     Eigen::Vector<double, 6> q_known;
     q_known << 0.3, -0.4, 0.5, 0.2, -0.3, 0.1;
     auto target = testing::fk_at(chain, q_known).end_effector;
 
-    auto result = made(
-        chain, verification_tolerance<double>(0.0, 1e-6)).solve(target);
+    auto tolerances = pieper_6r_solver<decltype(chain)>::default_tolerances();
+    tolerances.length = length_tolerance<double>(smallest);
+    auto result = made(chain, tolerances).solve(target);
 
     REQUIRE_FALSE(result.has_value());
     CHECK(result.error().reason == analytical_failure::singular_configuration);
@@ -503,13 +516,10 @@ static bool fk_solvable(const Chain& chain, const se3<double>& target, double mi
 {
     // The callers hand this chains their own geometry gate refuses, so entry is
     // bought with a position bound just past that chain's own miss rather than
-    // a blanket loose one -- the tolerance also drives the solver's internal
-    // fold and singularity thresholds, so widening it far distorts the branches
-    // it is meant to admit. Every branch is judged against the acceptance
+    // a blanket loose one. Every branch is judged against the acceptance
     // tolerance below, independently of what the solver reports.
-    const verification_tolerance<double> reachable(
-        std::max(2.0 * miss, check_tolerance), check_tolerance);
-    auto result = made(chain, reachable).solve(target);
+    auto result = made(chain,
+        back_check_at(std::max(2.0 * miss, check_tolerance), check_tolerance)).solve(target);
     if (!result || result->count < 1)
         return false;
     for (int i = 0; i < result->count; ++i)
@@ -636,7 +646,7 @@ TEST_CASE("6R Pieper: the shoulder-axis gate judges its distance against the "
     // orientation field a million times looser must not admit an offset shoulder.
     auto chain = fixtures::make_offset_shoulder_puma<double>();
     auto lax_orientation = pieper_6r_solver<decltype(chain)>::make(
-        chain, verification_tolerance<double>(1e-6, 1.0));
+        chain, back_check_at(1e-6, 1.0));
 
     REQUIRE_FALSE(lax_orientation.has_value());
     CHECK(lax_orientation.error().reason == analytical_failure::degenerate_geometry);
@@ -669,11 +679,7 @@ TEST_CASE("6R Pieper: shoulder singularity returns the error channel")
         - fk.end_effector.rotation().act(Eigen::Vector3d(0.1, 0, 0));
     REQUIRE(std::hypot(wrist_center.x(), wrist_center.y()) < 1e-9);
 
-    // The orientation field is zero: the radial test judges a distance, so a
-    // test reading the orientation field would compare a norm against zero,
-    // never fire, and report something other than a singular configuration.
-    auto result = made(
-        chain, verification_tolerance<double>(1e-6, 0.0)).solve(fk.end_effector);
+    auto result = made(chain).solve(fk.end_effector);
 
     REQUIRE_FALSE(result.has_value());
     // The reason is asserted, never a joint value.
@@ -696,7 +702,7 @@ TEST_CASE("6R Pieper: wrist-intersection tolerance sweep (construction gate)")
     // The orientation field is set three orders away from the position field on
     // purpose: both gates judge a distance, so a gate that read the orientation
     // field would admit the unsolvable wrists below.
-    const verification_tolerance<double> pos_tol(1e-6, 1e-3);
+    const analytical_tolerances<double> pos_tol = back_check_at(1e-6, 1e-3);
 
     struct sample { double offset; bool expect_solvable; };
     const std::array<sample, 9> samples = {{
@@ -786,8 +792,7 @@ TEST_CASE("6R Pieper: an acceptance tolerance below the module default rejects "
     // The sphericity gate admits this wrist at exactly its own miss distance,
     // so 1e-7 is the tightest back-check this chain can be asked for: below it
     // construction refuses and no back-check runs at all.
-    const verification_tolerance<double> banded(1e-7, 1e-7);
-    auto at_banded = made(chain, banded).solve(target);
+    auto at_banded = made(chain, back_check_at(1e-7, 1e-7)).solve(target);
     REQUIRE(at_banded.has_value());
     CHECK(at_banded->count < at_default->count);
     auto [tight_best, tight_worst] = position_residual_range(chain, at_banded, target);
@@ -812,8 +817,7 @@ TEST_CASE("6R Pieper: an acceptance tolerance above the module default admits "
 
     CHECK_FALSE(pieper_6r_solver<decltype(chain)>::make(chain).has_value());
 
-    const verification_tolerance<double> loose(1e-3, 1e-3);
-    auto at_loose = made(chain, loose).solve(target);
+    auto at_loose = made(chain, back_check_at(1e-3, 1e-3)).solve(target);
     REQUIRE(at_loose.has_value());
     REQUIRE(at_loose->count > 0);
     auto [best, worst] = position_residual_range(chain, at_loose, target);
@@ -826,8 +830,9 @@ TEST_CASE("6R Pieper: the solver forwards both fields of its own tolerance to "
 {
     // The helper-level case below pins the helper. This one pins the forward:
     // it is the solver's own stored tolerance that must arrive there, field for
-    // field. A threshold of zero needs no residual band -- no norm is below
-    // zero -- so each probe is decided by which field the comparison read.
+    // field. The smallest positive threshold needs no residual band -- no
+    // computed norm is below it -- so each probe is decided by which field the
+    // comparison read.
     auto exact = make_puma_chain();
     Eigen::Vector<double, 6> q_known;
     q_known << 0.3, -0.4, 0.5, 0.2, -0.3, 0.1;
@@ -837,26 +842,22 @@ TEST_CASE("6R Pieper: the solver forwards both fields of its own tolerance to "
     REQUIRE(baseline.has_value());
     CHECK(baseline->count == 8);
 
-    // A zero orientation field must reject every branch: a solver that passed
+    // That orientation field must reject every branch: a solver that passed
     // its position field to both comparisons would return all eight.
-    CHECK_FALSE(made(
-        exact, verification_tolerance<double>(1e-6, 0.0)).solve(target).has_value());
+    CHECK_FALSE(made(exact, back_check_at(1e-6, smallest)).solve(target).has_value());
 
-    // And a zero position field, for the mirror substitution.
-    CHECK_FALSE(made(
-        exact, verification_tolerance<double>(0.0, 1e-6)).solve(target).has_value());
+    // And the same position field, for the mirror substitution.
+    CHECK_FALSE(made(exact, back_check_at(smallest, 1e-6)).solve(target).has_value());
 
-    // Neither zero probe separates the fields from a swap of the two, because
-    // both residuals clear any positive threshold on an exact chain. This one
+    // Neither probe separates the fields from a swap of the two, because on an
+    // exact chain both residuals sit at round-off, below either 1e-6. This one
     // does: the near-spherical wrist's position residual is ~2e-7 while its
     // orientation residual stays at round-off, so a swapped pair rejects.
     auto skewed = testing::unwrap(
         fixtures::make_near_spherical_wrist_puma<double>(1e-7),
         "make_near_spherical_wrist_puma");
     auto skewed_target = testing::fk_at(skewed, q_known).end_effector;
-    CHECK(made(
-        skewed, verification_tolerance<double>(1e-6, 1e-12))
-            .solve(skewed_target).has_value());
+    CHECK(made(skewed, back_check_at(1e-6, 1e-12)).solve(skewed_target).has_value());
 }
 
 TEST_CASE("the FK back-check reads a length against the position field and an "
@@ -969,4 +970,81 @@ TEST_CASE("6R Pieper: make() rejects a prismatic joint up front")
 
     REQUIRE_FALSE(solver.has_value());
     CHECK(solver.error().reason == analytical_failure::degenerate_geometry);
+}
+
+
+/// A wrist center 1e-4 from the first axis: clear of the default shoulder gate,
+/// inside a widened one, and well inside the reach.
+static se3<double> near_shoulder_axis_target()
+{
+    return se3<double>(so3<double>::identity(), Eigen::Vector3d(0.1 + 1e-4, 0, 1.0));
+}
+
+TEST_CASE("6R Pieper: widening the back-check does not move the shoulder gate")
+{
+    auto chain = make_puma_chain();
+    const auto target = near_shoulder_axis_target();
+    REQUIRE(made(chain).solve(target).has_value());
+    CHECK(made(chain, back_check_at(3e-3, 3e-3)).solve(target).has_value());
+
+    auto shoulder = pieper_6r_solver<decltype(chain)>::default_tolerances();
+    shoulder.shoulder_singularity = length_tolerance<double>(3e-3);
+    auto refused = made(chain, shoulder).solve(target);
+    REQUIRE_FALSE(refused.has_value());
+    CHECK(refused.error().reason == analytical_failure::singular_configuration);
+}
+
+TEST_CASE("6R Pieper: the subproblem gates read the length field, not the "
+          "back-check")
+{
+    // The second subproblem judges the wrist center's radius about the first
+    // axis against the length threshold, so the same near-axis target that a
+    // widened back-check solves is refused once only the length field widens.
+    auto chain = make_puma_chain();
+    auto length = pieper_6r_solver<decltype(chain)>::default_tolerances();
+    length.length = length_tolerance<double>(3e-3);
+    CHECK_FALSE(made(chain, length).solve(near_shoulder_axis_target()).has_value());
+
+    // Out of reach by 1e-4 with the arm stretched along x: no back-check
+    // threshold lets it through.
+    const auto beyond = se3<double>(so3<double>::identity(), Eigen::Vector3d(0.8 + 1e-4, 0, 0.5));
+    for (const auto& solver : {made(chain), made(chain, back_check_at(3e-3, 3e-3))})
+    {
+        auto result = solver.solve(beyond);
+        REQUIRE_FALSE(result.has_value());
+        CHECK(result.error().reason == analytical_failure::unreachable);
+    }
+}
+
+TEST_CASE("6R Pieper: make() refuses a non-finite tolerance as such and a zero or "
+          "negative one as invalid, before any geometry check")
+{
+    testing::check_tolerance_validation<
+        pieper_6r_solver<decltype(fixtures::make_offset_shoulder_puma<double>())>>(
+        fixtures::make_offset_shoulder_puma<double>());
+    testing::check_tolerance_validation<
+        pieper_6r_solver<decltype(fixtures::make_offset_shoulder_puma<float>())>>(
+        fixtures::make_offset_shoulder_puma<float>());
+}
+
+TEST_CASE("6R Pieper: the default tolerances tie the length and shoulder gates "
+          "to the back-check's position")
+{
+    using double_solver = pieper_6r_solver<zyy_zyz_6r_chain>;
+    using float_solver = pieper_6r_solver<decltype(fixtures::make_offset_shoulder_puma<float>())>;
+    constexpr auto at_double = double_solver::default_tolerances();
+    constexpr auto at_float = float_solver::default_tolerances();
+
+    CHECK(at_double.verification.position() == 1e-6);
+    CHECK(at_double.verification.orientation() == 1e-6);
+    CHECK(at_double.length.value() == 1e-6);
+    CHECK(at_double.direction.value() == 1e-6);
+    CHECK(at_double.shoulder_singularity.value() == 1e-6);
+    CHECK(at_float.verification.position() == 1e-4f);
+    CHECK(at_float.verification.orientation() == 1e-4f);
+    CHECK(at_float.length.value() == 1e-4f);
+    CHECK(at_float.direction.value() == 1e-6f);
+    CHECK(at_float.shoulder_singularity.value() == 1e-4f);
+    CHECK(at_double.wrist_singularity.value() == 2.5e-8);
+    CHECK(at_float.wrist_singularity.value() == 2.5e-8f);
 }

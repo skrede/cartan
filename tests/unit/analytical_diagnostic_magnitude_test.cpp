@@ -106,10 +106,11 @@ TEST_CASE("analytical diagnostics: a 3R failure that evaluated no inequality car
     // the angle, so no angle is determined and none is left to reject.
     absent("3R factory: home end-effector on the third axis",
         spatial_3r_solver<dyn_chain>::make(chain_of(zyy, {0.4, 0, 0})));
-    // A zero acceptance length rejects every candidate, evaluating no inequality.
+    // The smallest positive acceptance length rejects every candidate, evaluating no inequality.
+    auto tight = spatial_3r_solver<dyn_chain>::default_tolerances();
+    tight.verification = verification_tolerance<double>(std::numeric_limits<double>::denorm_min(), 1.0);
     absent("3R solve: verification failed", spatial_3r_solver<dyn_chain>::make(
-        chain_of(zyy, {0.7, 0, 0}), verification_tolerance<double>(0.0, 0.0))
-            ->solve(at(0.7, 0, 0)));
+        chain_of(zyy, {0.7, 0, 0}), tight)->solve(at(0.3, 0.4, 0.2)));
     // On a nonfinite input the length the caller would attach is itself a NaN.
     absent("3R solve: subproblem reports a nonfinite input",
         spatial_3r_solver<dyn_chain>::make(chain_of(zyy, {0.7, 0, 0}))->solve(at(nan_v, 0, 0)));

@@ -1,4 +1,5 @@
 #include "../support/kinematics_helpers.h"
+#include "../support/analytical_tolerance_helpers.h"
 
 #include "cartan/analytical.h"
 #include "cartan/serial_chain.h"
@@ -10,7 +11,9 @@
 #include <array>
 #include <cmath>
 #include <random>
+#include <vector>
 #include <numbers>
+#include <algorithm>
 
 using namespace cartan;
 
@@ -38,7 +41,8 @@ TEST_CASE("IRB120: the reconciled chain factory is a spherical wrist Pieper "
           "admits")
 {
     auto chain = fixtures::make_abb_irb120_chain<double>();
-    auto solver = pieper_6r_solver<decltype(chain)>::make(chain, acceptance);
+    using solver_type = pieper_6r_solver<decltype(chain)>;
+    auto solver = solver_type::make(chain, testing::verified_to<solver_type>(acceptance));
 
     // Before the wrist-center reconciliation axes 4,5,6 missed a common point
     // and this gate rejected the chain; now it passes.
@@ -49,7 +53,8 @@ TEST_CASE("IRB120: reconciled-geometry FK accuracy over a workspace-spanning "
           "sample")
 {
     auto chain = fixtures::make_abb_irb120_chain<double>();
-    auto solver = pieper_6r_solver<decltype(chain)>::make(chain, acceptance);
+    using solver_type = pieper_6r_solver<decltype(chain)>;
+    auto solver = solver_type::make(chain, testing::verified_to<solver_type>(acceptance));
     REQUIRE(solver.has_value());
 
     std::mt19937_64 rng(0xABB120ull);
@@ -110,4 +115,39 @@ TEST_CASE("IRB120: reconciled chain and static factory agree on FK away from "
         CHECK(pe < tol);
         CHECK(oe < tol);
     }
+}
+
+template <typename Chain, typename Solver>
+static std::vector<int> refused_poses(const Chain& chain, const Solver& solver)
+{
+    std::mt19937_64 rng(7);
+    std::uniform_real_distribution<double> angle(-std::numbers::pi, std::numbers::pi);
+    std::vector<int> refused;
+    for (int t = 0; t < 2048; ++t)
+    {
+        Eigen::Vector<double, 6> q;
+        for (int k = 0; k < 6; ++k)
+            q(k) = angle(rng);
+        if (!solver.solve(testing::fk_at(chain, q).end_effector))
+            refused.push_back(t);
+    }
+    return refused;
+}
+
+TEST_CASE("IRB120: widening the back-check alone refuses no pose the default "
+          "solves")
+{
+    auto chain = fixtures::make_abb_irb120_chain<double>();
+    using solver_type = pieper_6r_solver<decltype(chain)>;
+    auto at_default = solver_type::make(chain);
+    auto at_widened = solver_type::make(chain,
+        testing::verified_to<solver_type>(verification_tolerance<double>(3e-3, 3e-3)));
+    REQUIRE(at_default.has_value());
+    REQUIRE(at_widened.has_value());
+
+    const std::vector<int> by_default = refused_poses(chain, *at_default);
+    const std::vector<int> by_widened = refused_poses(chain, *at_widened);
+    INFO("refused at default " << by_default.size() << ", widened " << by_widened.size());
+    CHECK(std::includes(by_default.begin(), by_default.end(),
+        by_widened.begin(), by_widened.end()));
 }

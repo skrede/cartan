@@ -292,19 +292,20 @@ void register_analytical(nb::module_ &m)
 
     // ------------------------------------------------------------------
     // AnalyticalStatus enum (6 variants mirroring C++ analytical_failure
-    // plus a Python success sentinel "ok"). The set is fixed to mirror
+    // plus a Python success sentinel "ok", 7 in all). The set is fixed to mirror
     // cartan::analytical_failure; the Python surface intentionally does
     // not expose any legacy "singular" / "near_singular" names.
     // ------------------------------------------------------------------
     nb::enum_<py_analytical_status>(analytical, "AnalyticalStatus",
-                                    "Outcome of an analytical IK solve. ok signals success; the five "
+                                    "Outcome of an analytical IK solve. ok signals success; the six "
                                     "failure variants mirror cartan::analytical_failure.")
             .value("ok", py_analytical_status::ok)
             .value("unreachable", py_analytical_status::unreachable)
             .value("degenerate_geometry", py_analytical_status::degenerate_geometry)
             .value("singular_configuration", py_analytical_status::singular_configuration)
             .value("verification_failed", py_analytical_status::verification_failed)
-            .value("non_finite_input", py_analytical_status::non_finite_input);
+            .value("non_finite_input", py_analytical_status::non_finite_input)
+            .value("invalid_tolerance", py_analytical_status::invalid_tolerance);
 
     // ------------------------------------------------------------------
     // AnalyticalResult value class (def_ro on the three fields). The

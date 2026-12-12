@@ -3,6 +3,7 @@
 
 #include "cartan/analytical/analytical_types.h"
 #include "cartan/analytical/analytical_solver.h"
+#include "cartan/analytical/analytical_tolerances.h"
 #include "cartan/analytical/paden_kahan.h"
 #include "cartan/analytical/detail/axis_rotation.h"
 #include "cartan/analytical/detail/wrist_center.h"
@@ -52,19 +53,26 @@ public:
     /// first two axes are not parallel and meet within the acceptance length,
     /// and whose home end-effector is off the third axis by more than that
     /// length. The reference point the decomposition rotates about is derived
-    /// once here rather than on every solve.
+    /// once here rather than on every solve. The tolerances are validated first.
     static cartan::expected<spatial_3r_solver, analytical_error<scalar_type>>
     make(const Chain& chain,
-         verification_tolerance<scalar_type> tolerance
-             = default_verification_tolerance_v<scalar_type>)
+         analytical_tolerances<scalar_type> tolerances = default_tolerances())
     {
+        if (std::optional<analytical_failure> failure = detail::tolerance_failure(tolerances))
+            return cartan::unexpected(analytical_error<scalar_type>{*failure, std::nullopt});
         if (std::optional<analytical_error<scalar_type>> rejection
-                = reject_chain(chain, tolerance.position()))
-        {
+                = reject_chain(chain, tolerances.verification.position()))
             return cartan::unexpected(*rejection);
-        }
+        return spatial_3r_solver(chain, tolerances);
+    }
 
-        return spatial_3r_solver(chain, tolerance);
+    static constexpr analytical_tolerances<scalar_type> default_tolerances()
+    {
+        return analytical_tolerances<scalar_type>{
+            .verification = default_verification_tolerance_v<scalar_type>,
+            .length = default_length_tolerance_v<scalar_type>, .direction = default_direction_tolerance_v<scalar_type>,
+            .shoulder_singularity = length_tolerance<scalar_type>(default_verification_tolerance_v<scalar_type>.position()),
+            .wrist_singularity = default_wrist_singularity_tolerance_v<scalar_type>};
     }
 
     cartan::expected<
@@ -80,7 +88,8 @@ public:
         // distance constraint decouples theta3 from theta1, theta2.
         Scalar delta = (p_target - r).norm();
 
-        auto sp3_result = paden_kahan_3(m_omega[2], m_q[2], m_p_ee, r, delta);
+        auto sp3_result = paden_kahan_3(
+            m_omega[2], m_q[2], m_p_ee, r, delta, m_tolerances.length);
         if (!sp3_result)
         {
             return cartan::unexpected(
@@ -100,7 +109,7 @@ public:
             //   exp(S1*t1) * exp(S2*t2) * p' = p_d
             // with both axes referenced to their intersection point r.
             auto sp2_result = paden_kahan_2(
-                m_omega[0], m_omega[1], r, p_prime, p_target);
+                m_omega[0], m_omega[1], r, p_prime, p_target, m_tolerances.length);
             if (!sp2_result)
                 continue;
 
@@ -112,7 +121,7 @@ public:
                 q_candidate << theta1, theta2, theta3;
 
                 if (detail::verify_analytical_solution(
-                        m_chain, q_candidate, target, false, m_tolerance))
+                        m_chain, q_candidate, target, false, m_tolerances.verification))
                 {
                     result.solutions[static_cast<std::size_t>(result.count)] = q_candidate;
                     ++result.count;
@@ -140,17 +149,17 @@ private:
     chain_type m_chain;
     std::array<vector3<Scalar>, 3> m_omega;
     std::array<vector3<Scalar>, 3> m_q;
-    verification_tolerance<Scalar> m_tolerance;
+    analytical_tolerances<Scalar> m_tolerances;
     vector3<Scalar> m_p_ee;
     vector3<Scalar> m_reference;
 
     spatial_3r_solver(
         const Chain& chain,
-        verification_tolerance<scalar_type> tolerance)
+        const analytical_tolerances<scalar_type>& tolerances)
         : m_chain(chain)
         , m_omega{vector3<Scalar>::Zero(), vector3<Scalar>::Zero(), vector3<Scalar>::Zero()}
         , m_q{vector3<Scalar>::Zero(), vector3<Scalar>::Zero(), vector3<Scalar>::Zero()}
-        , m_tolerance(tolerance)
+        , m_tolerances(tolerances)
         , m_p_ee(chain.home().translation())
         , m_reference(vector3<Scalar>::Zero())
     {

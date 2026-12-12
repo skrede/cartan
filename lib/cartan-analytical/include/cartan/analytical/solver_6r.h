@@ -3,6 +3,7 @@
 
 #include "cartan/analytical/analytical_types.h"
 #include "cartan/analytical/analytical_solver.h"
+#include "cartan/analytical/analytical_tolerances.h"
 #include "cartan/analytical/paden_kahan.h"
 #include "cartan/analytical/detail/axis_rotation.h"
 #include "cartan/analytical/detail/clamped_trig.h"
@@ -61,10 +62,12 @@ public:
     ///   3. the wrist is spherical: axes 4, 5, 6 meet at a common center within
     ///      the acceptance tolerance.
     ///
-    /// Both gates judge a distance, so both read the tolerance's position field
+    /// Both gates judge a distance, so both read the verification position field
     /// -- the same threshold the FK back-check applies to its position residual.
-    /// This is the only place the wrist intersection is computed, so no path can
-    /// take the intersection helper's far looser default.
+    /// The solve-time gates each read their own field instead. This is the only
+    /// place the wrist intersection is computed, so no path can take the
+    /// intersection helper's far looser default. The tolerances are validated
+    /// before any of the geometry.
     ///
     /// What admission does and does not promise, measured on the swept
     /// near-spherical family in the 6R solver test suite: a wrist whose axes
@@ -82,9 +85,12 @@ public:
     /// branches -- and it is the edge a caller can rely on.
     static cartan::expected<pieper_6r_solver, analytical_error<scalar_type>>
     make(const Chain& chain,
-         verification_tolerance<scalar_type> tolerance
-             = default_verification_tolerance_v<scalar_type>)
+         analytical_tolerances<scalar_type> tolerances = default_tolerances())
     {
+        if (std::optional<analytical_failure> failure = detail::tolerance_failure(tolerances))
+        {
+            return cartan::unexpected(analytical_error<scalar_type>{*failure, std::nullopt});
+        }
         if (chain.num_joints() != 6)
         {
             return cartan::unexpected(analytical_error<scalar_type>{
@@ -105,7 +111,7 @@ public:
         scalar_type shoulder_gap = detail::closest_approach_distance<scalar_type>(
             a0.omega().cross(a0.v()), a0.omega(),
             a1.omega().cross(a1.v()), a1.omega());
-        if (shoulder_gap > tolerance.position())
+        if (shoulder_gap > tolerances.verification.position())
         {
             return cartan::unexpected(analytical_error<scalar_type>{
                 analytical_failure::degenerate_geometry, std::nullopt});
@@ -113,14 +119,28 @@ public:
 
         // Assumption (3): spherical wrist at the acceptance tolerance.
         auto wrist = detail::find_wrist_intersection(
-            chain.axis(3), chain.axis(4), chain.axis(5), tolerance.position());
+            chain.axis(3), chain.axis(4), chain.axis(5),
+            tolerances.verification.position());
         if (!wrist)
         {
             return cartan::unexpected(analytical_error<scalar_type>{
                 analytical_failure::degenerate_geometry, std::nullopt});
         }
 
-        return pieper_6r_solver(chain, tolerance, *wrist);
+        return pieper_6r_solver(chain, tolerances, *wrist);
+    }
+
+    /// The length and shoulder gates take the back-check's position threshold,
+    /// so the float widening that keeps reachable poses verifying reaches them.
+    static constexpr analytical_tolerances<scalar_type> default_tolerances()
+    {
+        constexpr scalar_type position = default_verification_tolerance_v<scalar_type>.position();
+        return analytical_tolerances<scalar_type>{
+            .verification = default_verification_tolerance_v<scalar_type>,
+            .length = length_tolerance<scalar_type>(position),
+            .direction = default_direction_tolerance_v<scalar_type>,
+            .shoulder_singularity = length_tolerance<scalar_type>(position),
+            .wrist_singularity = default_wrist_singularity_tolerance_v<scalar_type>};
     }
 
     cartan::expected<
@@ -143,7 +163,7 @@ public:
             vector3<scalar_type> to_wrist = p_wrist - m_q[0];
             vector3<scalar_type> radial =
                 to_wrist - m_omega[0].dot(to_wrist) * m_omega[0];
-            if (radial.norm() < m_tolerance.position())
+            if (radial.norm() < m_tolerances.shoulder_singularity.value())
             {
                 return cartan::unexpected(analytical_error<scalar_type>{
                     analytical_failure::singular_configuration, std::nullopt});
@@ -162,8 +182,7 @@ public:
         scalar_type delta = (p_wrist - r).norm();
 
         auto sp3_result = paden_kahan_3(
-            m_omega[2], m_q[2], m_wrist_center_home, r, delta,
-            length_tolerance<scalar_type>(m_tolerance.position()));
+            m_omega[2], m_q[2], m_wrist_center_home, r, delta, m_tolerances.length);
 
         if (!sp3_result)
         {
@@ -184,8 +203,7 @@ public:
 
             // SP2: find (theta1, theta2) via two successive rotations
             auto sp2_result = paden_kahan_2(
-                m_omega[0], m_omega[1], r, p_prime, p_wrist,
-                length_tolerance<scalar_type>(m_tolerance.position()));
+                m_omega[0], m_omega[1], r, p_prime, p_wrist, m_tolerances.length);
             if (!sp2_result)
                 continue;
 
@@ -213,7 +231,7 @@ public:
                     any_candidate = true;
 
                     if (detail::verify_analytical_solution(
-                            m_chain, q_candidate, target, true, m_tolerance))
+                            m_chain, q_candidate, target, true, m_tolerances.verification))
                     {
                         // Return a single canonical representative per physical
                         // configuration: wrap to (-pi, pi] and drop duplicates
@@ -258,11 +276,11 @@ private:
     /// would be a second gate at a second tolerance.
     pieper_6r_solver(
         const Chain& chain,
-        verification_tolerance<scalar_type> tolerance,
+        const analytical_tolerances<scalar_type>& tolerances,
         const vector3<scalar_type>& wrist_center)
         : m_chain(chain)
         , m_wrist_center_home(wrist_center)
-        , m_tolerance(tolerance)
+        , m_tolerances(tolerances)
     {
         for (std::size_t i = 0; i < 6; ++i)
         {
@@ -639,7 +657,7 @@ private:
             vector3<Scalar> R5_w6 = R5.act(w6);
             vector3<Scalar> R_w6 = R * w6;
 
-            auto t4_result = paden_kahan_1_direction(w4, R5_w6, R_w6);
+            auto t4_result = paden_kahan_1_direction(w4, R5_w6, R_w6, m_tolerances.direction);
             if (!t4_result)
                 continue;
             Scalar t4 = *t4_result;
@@ -668,7 +686,8 @@ private:
             }
             vector3<Scalar> ref_rotated = R6_computed.act(ref);
 
-            auto t6_result = paden_kahan_1_direction(w6, ref, ref_rotated);
+            auto t6_result = paden_kahan_1_direction(
+                w6, ref, ref_rotated, m_tolerances.direction);
             if (!t6_result)
                 continue;
             Scalar t6 = *t6_result;
@@ -686,7 +705,7 @@ private:
     std::array<vector3<Scalar>, 6> m_q;
     vector3<Scalar> m_wrist_center_home;
     vector3<Scalar> m_tool_offset;
-    verification_tolerance<Scalar> m_tolerance;
+    analytical_tolerances<Scalar> m_tolerances;
 };
 
 static_assert(analytical_solver<pieper_6r_solver<static_chain<double,

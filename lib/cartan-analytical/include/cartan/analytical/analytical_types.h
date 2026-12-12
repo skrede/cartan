@@ -21,7 +21,8 @@ enum class analytical_failure
     degenerate_geometry,     ///< Joint geometry violates a subproblem precondition (e.g. parallel axes where intersection is required).
     singular_configuration,  ///< Mechanism is at a kinematic singularity for the requested target, or the decomposition broke down and placed no candidate.
     verification_failed,     ///< Candidates were constructed and every one was rejected by the FK back-check.
-    non_finite_input         ///< An input or candidate joint value is NaN or infinite.
+    non_finite_input,        ///< An input or candidate joint value is NaN or infinite.
+    invalid_tolerance        ///< A tolerance is zero or negative.
 };
 
 /// Human-readable diagnostic for an analytical_failure, for logging and binding
@@ -40,6 +41,8 @@ constexpr const char* message(analytical_failure failure)
         return "No candidate solution survived the forward-kinematics back-check";
     case analytical_failure::non_finite_input:
         return "Input contains a NaN or infinite component";
+    case analytical_failure::invalid_tolerance:
+        return "A tolerance is zero or negative";
     }
     return "Unknown analytical_failure";
 }
@@ -175,7 +178,9 @@ inline constexpr direction_tolerance<Scalar> default_direction_tolerance_v{Scala
 /// at: at float the primary template's threshold is below what a float forward
 /// map reconstructs on a metre-scale arm, so reachable targets are reported as
 /// whole-solve failures. The specialization is the narrowest widening that stops
-/// that, and it widens every gate reading these fields, not the back-check alone.
+/// that. It widens the back-check and the make-time geometry gates that share
+/// its position threshold; a solver whose default copies it into another gate
+/// widens that gate too.
 template <typename Scalar>
 inline constexpr verification_tolerance<Scalar> default_verification_tolerance_v{
     Scalar(1e-6), Scalar(1e-6)};

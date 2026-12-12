@@ -2,12 +2,10 @@
 // the specialized default, and a regression gate on it.
 //
 // The module shipped one verification tolerance for every scalar, 1e-6 in both
-// fields. That is about eight float epsilons -- below what a float forward map
-// reconstructs on a metre-scale arm -- and the field is read both by the
-// forward-kinematics back-check and by the Paden-Kahan subproblem gates the
-// Pieper decomposition runs before it. A target the mechanism demonstrably
-// reaches is therefore reported as a whole-solve failure, which is the worst
-// shape a numerical defect takes: the caller is told there is no answer.
+// fields: about eight float epsilons, below what a float forward map reconstructs
+// on a metre-scale arm, and the Pieper defaults copy its position field into the
+// subproblem and shoulder gates. A target the mechanism demonstrably reaches is
+// therefore reported as a whole-solve failure.
 //
 // RECORDED SWEEP (1024 reachable poses per solver, joint values drawn uniformly
 // over (-pi, pi] from a fixed generator; the same poses at both scalars):
@@ -27,12 +25,10 @@
 // poses at float with all eight branches, so the arithmetic reaches every branch
 // and the loss is at the gate. And at 1e-4 the float sweep refuses exactly the
 // pose the double sweep refuses at the same value, so nothing float-specific is
-// left: widening the field also widens the subproblem gates that share it, and
-// at 1e-3 seven of the 1024 are refused at double as well. That is why the value
-// is 1e-4 -- the smallest decade at which float loses nothing double keeps.
-//
-// The live checks recompute every figure, so the table is documentation rather
-// than the source of truth.
+// left: the Pieper rows widen those gates with it, and at 1e-3 seven of the 1024
+// are refused at double as well. That is why the value is 1e-4 -- the smallest
+// decade at which float loses nothing double keeps. The live checks recompute
+// every figure, so the table is documentation rather than the source of truth.
 
 #include "../support/kinematics_helpers.h"
 
@@ -75,8 +71,7 @@ template <typename Scalar, typename Chain, typename Solver>
 sweep_result run_sweep(const Chain& chain, const Solver& solver, std::uint64_t seed)
 {
     std::mt19937_64 rng(seed);
-    std::uniform_real_distribution<double> angle(
-        -std::numbers::pi, std::numbers::pi);
+    std::uniform_real_distribution<double> angle(-std::numbers::pi, std::numbers::pi);
 
     sweep_result out;
     int branches = 0;
@@ -118,12 +113,24 @@ sweep_result opw_sweep(const char* label,
 }
 
 template <typename Scalar>
+using irb120_pieper = spp::pieper_6r_solver<decltype(spp::fixtures::make_abb_irb120_chain<Scalar>())>;
+
+/// Every gate the Pieper default ties to the back-check's position, at one threshold.
+template <typename Scalar>
+spp::analytical_tolerances<Scalar> pieper_gates_at(Scalar threshold)
+{
+    const spp::length_tolerance<Scalar> length(threshold);
+    return {.verification = spp::verification_tolerance<Scalar>(threshold, threshold), .length = length,
+        .direction = spp::default_direction_tolerance_v<Scalar>, .shoulder_singularity = length,
+        .wrist_singularity = spp::default_wrist_singularity_tolerance_v<Scalar>};
+}
+
+template <typename Scalar>
 sweep_result pieper_sweep(const char* label,
-    spp::verification_tolerance<Scalar> tolerance
-        = spp::default_verification_tolerance_v<Scalar>)
+    spp::analytical_tolerances<Scalar> tolerance = irb120_pieper<Scalar>::default_tolerances())
 {
     auto chain = spp::fixtures::make_abb_irb120_chain<Scalar>();
-    auto solver = spp::pieper_6r_solver<decltype(chain)>::make(chain, tolerance);
+    auto solver = irb120_pieper<Scalar>::make(chain, tolerance);
     REQUIRE(solver.has_value());
     return report(label, run_sweep<Scalar>(chain, *solver, 0xABB120ull));
 }
@@ -174,12 +181,9 @@ TEST_CASE("the ortho-parallel solver answers at float only above the shipped tol
 TEST_CASE("the Pieper solver answers at float only above the shipped tolerance",
     "[analytical][float][sweep]")
 {
-    const sweep_result forced_double =
-        pieper_sweep<double>("Pieper double @ 1e-6", shipped_tolerance<double>());
-    const sweep_result forced_float =
-        pieper_sweep<float>("Pieper float @ 1e-6", shipped_tolerance<float>());
-    const sweep_result default_double = pieper_sweep<double>(
-        "Pieper double @ 1e-4", spp::verification_tolerance<double>(1e-4, 1e-4));
+    const sweep_result forced_double = pieper_sweep<double>("Pieper double @ 1e-6", pieper_gates_at(1e-6));
+    const sweep_result forced_float = pieper_sweep<float>("Pieper float @ 1e-6", pieper_gates_at(1e-6f));
+    const sweep_result default_double = pieper_sweep<double>("Pieper double @ 1e-4", pieper_gates_at(1e-4));
     const sweep_result default_float = pieper_sweep<float>("Pieper float @ default");
 
     CHECK(forced_double.refused.empty());
