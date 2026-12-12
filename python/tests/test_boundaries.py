@@ -297,3 +297,19 @@ def test_joint_limit_attributes_still_read_back() -> None:
         5.0,
         10.0,
     ]
+
+
+# ---------------------------------------------------------------------------
+# ScrewAxis: a direction that normalizes to zero would be a joint that never
+# moves, so the factories refuse it.
+# ---------------------------------------------------------------------------
+
+
+def test_screw_axis_refuses_a_zero_revolute_direction() -> None:
+    with pytest.raises(ValueError, match="nonzero direction"):
+        cartan.ScrewAxis.revolute(np.zeros(3), np.zeros(3))
+
+
+def test_screw_axis_refuses_a_zero_prismatic_direction() -> None:
+    with pytest.raises(ValueError, match="nonzero direction"):
+        cartan.ScrewAxis.prismatic(np.zeros(3))

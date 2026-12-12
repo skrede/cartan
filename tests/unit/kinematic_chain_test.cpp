@@ -231,21 +231,16 @@ TEMPLATE_TEST_CASE("kinematic_chain rejects a nonfinite home pose",
         std::invalid_argument);
 }
 
-/// A zero-magnitude axis is a separate defect from a nonfinite one and this
-/// guard does not catch it: Eigen's normalized() returns a zero vector unchanged
-/// rather than dividing by zero, so the stored axis is finite and the joint is
-/// simply frozen. Asserted so the boundary between the two is not misread.
-TEMPLATE_TEST_CASE("kinematic_chain still admits a zero-magnitude axis",
+TEMPLATE_TEST_CASE("kinematic_chain refuses a zero-magnitude axis",
     "[kinematic_chain][boundary]", double, float)
 {
     using S = TestType;
-    std::vector<cartan::screw_axis<S>> axes = {
-        cartan::screw_axis<S>::revolute(cartan::vector3<S>::Zero(), {0, 0, 0})};
     std::vector<cartan::joint_limits<S>> limits = {cartan::testing::limits(S(-1), S(1))};
 
-    REQUIRE(cartan::screw_axis<S>::revolute(
-        cartan::vector3<S>::Zero(), {0, 0, 0}).to_vector().allFinite());
-    REQUIRE_NOTHROW(
+    REQUIRE_THROWS_AS(
         (cartan::kinematic_chain<S, cartan::dynamic>(
-            cartan::se3<S>::identity(), axes, limits)));
+            cartan::se3<S>::identity(),
+            {cartan::screw_axis<S>::revolute(cartan::vector3<S>::Zero(), {0, 0, 0})},
+            limits)),
+        std::invalid_argument);
 }

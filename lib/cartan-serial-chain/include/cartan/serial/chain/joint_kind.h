@@ -82,7 +82,9 @@ inline constexpr Scalar k_axis_snap_tolerance_v = Scalar(1e-9);
 /// Detect the joint_kind of a screw axis.
 ///
 /// Recognizes axes whose omega (revolute) or v (prismatic) is +/-e_x, +/-e_y
-/// or +/-e_z to within the axis-snap tolerance. A +/-e_k axis and its negation
+/// or +/-e_z to within the axis-snap tolerance; a prismatic kind also requires
+/// every omega component to be zero within it, because a residual rotation that
+/// is not revolute by magnitude is still a rotation. A +/-e_k axis and its negation
 /// map to the same joint_kind; the downstream specializations recover the sign
 /// from the axis itself -- the signed component for revolute joints, and the
 /// signed screw_axis::v() direction for prismatic joints. All other axes return
@@ -116,6 +118,8 @@ inline joint_kind detect_joint_kind(const screw_axis<Scalar>& axis)
         if (is_zero(w(0)) && is_zero(w(1)) && is_unit(w(2))) return joint_kind::revolute_z;
         return joint_kind::general;
     }
+
+    if (!is_zero(w(0)) || !is_zero(w(1)) || !is_zero(w(2))) return joint_kind::general;
 
     const auto& v = axis.v();
     if (is_unit(v(0)) && is_zero(v(1)) && is_zero(v(2))) return joint_kind::prismatic_x;

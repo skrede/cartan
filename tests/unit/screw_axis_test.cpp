@@ -8,6 +8,7 @@
 
 #include <cmath>
 #include <limits>
+#include <stdexcept>
 
 using Catch::Approx;
 
@@ -319,4 +320,36 @@ TEMPLATE_TEST_CASE("screw_axis: the unvalidated factories still admit a nonfinit
 
     auto sp = cartan::screw_axis<S>::prismatic({lim::infinity(), S(0), S(0)});
     REQUIRE_FALSE(sp.v().allFinite());
+}
+
+// Eigen's normalized() returns a vector whose squared norm underflows unchanged
+// and divides one whose squared norm overflows down to zero, so each of these
+// would otherwise reach the chain as a joint that never moves.
+TEMPLATE_TEST_CASE("screw_axis: the factories refuse a direction that normalizes to zero",
+    "[screw_axis][boundary]", double, float)
+{
+    using S = TestType;
+    using lim = std::numeric_limits<S>;
+    const cartan::vector3<S> point(S(0), S(0), S(0));
+
+    for (S magnitude : {S(0), lim::min(), lim::max()})
+    {
+        const cartan::vector3<S> direction(magnitude, S(0), S(0));
+        REQUIRE_THROWS_AS(cartan::screw_axis<S>::revolute(direction, point),
+            std::invalid_argument);
+        REQUIRE_THROWS_AS(cartan::screw_axis<S>::prismatic(direction),
+            std::invalid_argument);
+    }
+}
+
+TEST_CASE("screw_axis: the factories refuse a double direction at 1e-200 and 1e200",
+    "[screw_axis][boundary]")
+{
+    const cartan::vector3<double> point(0.0, 0.0, 0.0);
+    REQUIRE_THROWS_AS(cartan::screw_axis<double>::revolute({1e-200, 0, 0}, point),
+        std::invalid_argument);
+    REQUIRE_THROWS_AS(cartan::screw_axis<double>::revolute({1e200, 0, 0}, point),
+        std::invalid_argument);
+    REQUIRE_THROWS_AS(cartan::screw_axis<double>::prismatic({1e-200, 0, 0}),
+        std::invalid_argument);
 }

@@ -27,6 +27,7 @@
 #include <cmath>
 #include <limits>
 #include <vector>
+#include <type_traits>
 
 namespace
 {
@@ -208,6 +209,38 @@ TEMPLATE_TEST_CASE("a nonfinite linear component leaves the classification princ
         se3<Scalar>::identity(), {axis}, {wide_limits<Scalar>()});
     REQUIRE_FALSE(refused.has_value());
     REQUIRE(refused.error() == chain_failure::non_finite_input);
+}
+
+// from_vector stores an angular part below sqrt(epsilon) on its prismatic branch,
+// so the residual each scalar can carry there differs: 3.45e-4 in float, 1.49e-8
+// in double. Snapping it to a translation discards a real rotation.
+TEMPLATE_TEST_CASE("a prismatic axis with residual rotation is evaluated as the general screw",
+    "[axis_classification][differential]", double, float)
+{
+    using namespace cartan;
+    using Scalar = TestType;
+
+    const bool single = std::is_same_v<Scalar, float>;
+    const Scalar residual = single ? Scalar(1e-4) : Scalar(1e-8);
+    auto axis = screw_axis<Scalar>::from_vector(vector6<Scalar>(residual, 0, 0, 0, 0, 1));
+    REQUIRE(axis.has_value());
+    CHECK(detect_joint_kind(*axis) == joint_kind::general);
+
+    kinematic_chain<Scalar, 1> chain(se3<Scalar>::identity(), {*axis}, {wide_limits<Scalar>()});
+    auto pose = forward_kinematics(chain, vector<Scalar, 1>(Scalar(0.7)));
+    REQUIRE(pose.has_value());
+    auto expected = se3<Scalar>::exp(axis->to_vector() * Scalar(0.7));
+    CHECK((pose->end_effector.matrix() - expected.matrix()).norm()
+          < (single ? Scalar(1e-6) : Scalar(1e-12)));
+}
+
+TEST_CASE("a residual rotation below the snap tolerance is still a principal translation",
+    "[axis_classification]")
+{
+    auto axis = cartan::screw_axis<double>::from_vector(
+        cartan::vector6<double>(5e-10, 0, 0, 0, 0, 1));
+    REQUIRE(axis.has_value());
+    REQUIRE(cartan::detect_joint_kind(*axis) == joint_kind::prismatic_z);
 }
 
 // Scalar independence is the property the absolute tolerance buys, so it is

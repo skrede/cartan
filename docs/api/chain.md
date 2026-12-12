@@ -60,6 +60,16 @@ static screw_axis prismatic(const vector3<Scalar>& direction);
 Construct a prismatic joint screw axis. `direction` is the translation
 direction (will be normalized). Sets `omega = 0`.
 
+Both factories throw `std::invalid_argument` when the direction normalizes to
+zero, which would otherwise be a joint that never moves: an exact zero, a
+magnitude whose square underflows (returned unchanged by the normalization), or
+one whose square overflows (normalized to zero). A build without exceptions
+stops the process instead. A nonfinite direction is not refused here; it is
+stored unchanged and refused by `kinematic_chain` and `static_chain::make`.
+Neither refusal depends on `NDEBUG`; nor does that of `so2`'s strict
+`(cos, sin)` constructor, which stops the process on a zero or NaN pair (see
+[Lie groups](lie.md)).
+
 <!-- cartan:unbuilt kind=declaration -->
 ```cpp
 static cartan::expected<screw_axis, lie_failure> from_vector(const vector6<Scalar>& vec);
@@ -67,7 +77,9 @@ static cartan::expected<screw_axis, lie_failure> from_vector(const vector6<Scala
 
 Construct from a 6-vector `(omega, v)` with unit constraint validation. For
 revolute axes, requires `||omega|| = 1`. For prismatic axes (`omega ~ 0`),
-requires `||v|| = 1`. Returns `cartan::unexpected(lie_failure::non_finite_input)`
+requires `||v|| = 1`; a residual angular part below the prismatic threshold is
+stored unchanged, and `detect_joint_kind` evaluates it as the general screw when
+any component exceeds the `1e-9` snap tolerance. Returns `cartan::unexpected(lie_failure::non_finite_input)`
 if any component is NaN or infinite — tested first, before the branch that
 distinguishes revolute from prismatic — and
 `cartan::unexpected(lie_failure::non_unit_screw_axis)` if a finite axis violates
@@ -301,12 +313,16 @@ joint_kind detect_joint_kind(const screw_axis<Scalar>& axis);
 
 Inspect a `screw_axis` and return its `joint_kind`. Recognizes axes whose
 `omega` (revolute) or `v` (prismatic) is `±e_x`, `±e_y`, or `±e_z` to
-within a per-component deviation of `1e-9`. The sign is irrelevant:
-downstream specializations read the magnitude from the axis itself. All
-other axes return `joint_kind::general`.
+within a per-component deviation of `1e-9`. A prismatic kind further requires
+every `omega` component to be within that deviation of zero: an axis whose
+angular part is too small to count as revolute but above the tolerance still
+rotates, so it is classified `general` and evaluated as the full screw rather
+than as a translation. The sign is irrelevant: downstream specializations read
+the magnitude from the axis itself. All other axes return
+`joint_kind::general`.
 
 **This is not a finiteness gate and must not be used as one.** Only the
-component the branch tests is examined. A nonfinite `omega` classifies as
+components the branch tests are examined. A nonfinite `omega` classifies as
 `general`, because no comparison against a NaN holds; but a revolute axis
 with an exactly principal `omega` and a nonfinite `v` is reported as that
 principal kind. `static_chain::make` and the `kinematic_chain` constructor
@@ -420,8 +436,9 @@ kinematic_chain(
   `axes`.
 
 Throws `std::invalid_argument` if `axes.size() != limits.size()`, if any
-screw-axis component or the home pose is non-finite, or if the chain has no
-joints; a build without exceptions takes the fail-stop path instead. Caches
+screw-axis component or the home pose is non-finite, if any screw axis has both
+a zero angular and a zero linear part (a joint that moves nothing), or if the
+chain has no joints; a build without exceptions takes the fail-stop path instead. Caches
 `joint_kind` per joint so
 FK / Jacobian can dispatch into compile-time specializations.
 
@@ -510,8 +527,9 @@ release build behaves exactly as a debug build does:
 
 - `chain_failure::non_finite_input` — the home pose or any screw-axis
   component is NaN or infinite. The `screw_axis::revolute` and
-  `screw_axis::prismatic` factories normalize without validating, so a
-  nonfinite input reaches the axis silently; this is where it is caught.
+  `screw_axis::prismatic` factories refuse only a direction that normalizes
+  to zero, so a nonfinite input reaches the axis silently; this is where it
+  is caught.
 - `chain_failure::tag_axis_contradiction` — a stored axis is not the
   principal axis its compile-time tag names. The comparison is exact, with
   no tolerance: the tag and the axis both come from the caller, so a near

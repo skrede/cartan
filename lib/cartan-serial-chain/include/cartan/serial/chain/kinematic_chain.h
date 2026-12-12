@@ -22,8 +22,11 @@
 #include "cartan/serial/chain/chain_concept.h"
 #include "cartan/serial/chain/storage_trait.h"
 
+#include "cartan/serial/chain/detail/chain_validation.h"
+
 #include <vector>
 #include <cstddef>
+#include <algorithm>
 #include <stdexcept>
 #include <type_traits>
 
@@ -139,37 +142,30 @@ private:
     ///
     /// The finiteness test is the chain's own responsibility because a screw
     /// axis built from the normalizing construction spelling is deliberately
-    /// unvalidated: it divides by the input's norm, which turns a nonfinite
-    /// input into a nonfinite axis without complaint. A chain is the first
-    /// place that sees all of its axes together.
+    /// not tested for finiteness: it divides by the input's norm, which turns a
+    /// nonfinite input into a nonfinite axis without complaint. A chain is the
+    /// first place that sees all of its axes together.
     void validate() const
     {
         if (m_axes.size() != m_limits.size())
         {
-#if defined(__cpp_exceptions) || defined(_CPPUNWIND)
-            throw std::invalid_argument(
+            detail::refuse_invalid_argument(
                 "kinematic_chain: screw-axis count must match joint-limit count");
-#else
-            ::cartan::detail::fail_stop();
-#endif
         }
         if (!axes_are_finite() || !m_home.matrix().allFinite())
         {
-#if defined(__cpp_exceptions) || defined(_CPPUNWIND)
-            throw std::invalid_argument(
+            detail::refuse_invalid_argument(
                 "kinematic_chain: screw axes and home pose must be finite");
-#else
-            ::cartan::detail::fail_stop();
-#endif
+        }
+        if (std::ranges::any_of(m_axes, detail::moves_nothing<screw_axis<Scalar>>))
+        {
+            detail::refuse_invalid_argument(
+                "kinematic_chain: every screw axis must move its joint");
         }
         if (m_axes.empty())
         {
-#if defined(__cpp_exceptions) || defined(_CPPUNWIND)
-            throw std::invalid_argument(
+            detail::refuse_invalid_argument(
                 "kinematic_chain: at least one joint is required");
-#else
-            ::cartan::detail::fail_stop();
-#endif
         }
     }
 

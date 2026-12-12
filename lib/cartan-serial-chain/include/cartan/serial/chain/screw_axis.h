@@ -9,6 +9,8 @@
 ///
 /// Reference: Lynch & Park, Modern Robotics, Def. 3.24, p. 102.
 
+#include "cartan/serial/chain/detail/chain_validation.h"
+
 #include "cartan/types.h"
 #include "cartan/detail/epsilon.h"
 
@@ -29,19 +31,35 @@ class screw_axis
 {
 public:
     /// Construct a revolute joint screw axis.
+    ///
+    /// Throws std::invalid_argument (stops the process without exceptions) when
+    /// the axis normalizes to zero: an exact zero, or a magnitude whose square
+    /// underflows or overflows. A nonfinite axis is stored unchanged.
     static screw_axis revolute(
         const vector3<Scalar>& axis,
         const vector3<Scalar>& point)
     {
         vector3<Scalar> w = axis.normalized();
+        if (detail::is_null_direction(w))
+        {
+            detail::refuse_invalid_argument(
+                "screw_axis::revolute: a revolute joint needs a nonzero direction");
+        }
         vector3<Scalar> v = -w.cross(point);
         return screw_axis(w, v);
     }
 
-    /// Construct a prismatic joint screw axis.
+    /// Construct a prismatic joint screw axis; refuses a direction that
+    /// normalizes to zero exactly as revolute() does.
     static screw_axis prismatic(const vector3<Scalar>& direction)
     {
-        return screw_axis(vector3<Scalar>::Zero(), direction.normalized());
+        vector3<Scalar> v = direction.normalized();
+        if (detail::is_null_direction(v))
+        {
+            detail::refuse_invalid_argument(
+                "screw_axis::prismatic: a prismatic joint needs a nonzero direction");
+        }
+        return screw_axis(vector3<Scalar>::Zero(), v);
     }
 
     /// Construct from a 6-vector (omega, v) with unit constraint validation.
