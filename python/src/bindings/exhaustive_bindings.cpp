@@ -177,6 +177,11 @@ void register_exhaustive(nb::module_& m)
                     {
                         auto res = r.solve(self.chain, target, seed,
                                            criteria, opts);
+                        if (res.failure)
+                        {
+                            throw nb::value_error((std::string("ExhaustiveIKRunner.solve: ") + cartan::message(*res.failure)
+                                                   + " (" + cartan::python::ik_failure_to_string(*res.failure) + ")").c_str());
+                        }
                         std::vector<IkResult> out;
                         out.reserve(res.solutions.size());
                         for (auto& s : res.solutions)
@@ -198,7 +203,9 @@ void register_exhaustive(nb::module_& m)
             "by `ranking`; the list is empty when no branches converge. "
             "Hard fails (NaN/non-finite target or q_seed, q_seed.size() "
             "mismatch) raise ValueError on the calling thread before the GIL "
-            "is released.");
+            "is released. A NaN, infinite or negative `dedup_tolerance` or "
+            "`config` tolerance, which the runner refuses, also raises "
+            "ValueError naming the failure.");
 }
 
 }

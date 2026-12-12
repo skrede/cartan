@@ -224,6 +224,29 @@ def test_exhaustive_runner_value_error_on_nan_target(
         runner.solve(nan_target, q_seed=np.zeros(ur5e_chain.num_joints()))
 
 
+@pytest.mark.parametrize(
+    ("dedup_tolerance", "message"),
+    [(float("nan"), "NaN or infinite"), (float("inf"), "NaN or infinite"), (-1e-3, "negative")],
+)
+def test_exhaustive_runner_value_error_on_invalid_dedup_tolerance(
+    ur5e_chain: cartan.KinematicChain, dedup_tolerance: float, message: str
+) -> None:
+    runner = cartan.ExhaustiveIKRunner(ur5e_chain, policy=cartan.IkPolicy.speed)
+    target = cartan.forward_kinematics(ur5e_chain, np.zeros(ur5e_chain.num_joints()))
+    with pytest.raises(ValueError, match=message):
+        runner.solve(target, max_restarts=2, dedup_tolerance=dedup_tolerance)
+
+
+def test_exhaustive_runner_value_error_on_invalid_criteria(
+    ur5e_chain: cartan.KinematicChain,
+) -> None:
+    cfg = cartan.IkConfig(position_tol=-1e-6)
+    runner = cartan.ExhaustiveIKRunner(ur5e_chain, policy=cartan.IkPolicy.speed, config=cfg)
+    target = cartan.forward_kinematics(ur5e_chain, np.zeros(ur5e_chain.num_joints()))
+    with pytest.raises(ValueError, match="negative"):
+        runner.solve(target, max_restarts=2)
+
+
 # ---------------------------------------------------------------------------
 # Constructor surface: kw-only policy + config, default policy is speed.
 # ---------------------------------------------------------------------------
