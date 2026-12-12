@@ -16,12 +16,9 @@ ATTRIBUTE_SYNTAX = re.compile(r"\[\[([^\[\]]*)\]\]")
 ATTRIBUTE_USING = re.compile(r"^\s*using\s+\w+\s*:\s*(\w+)")
 ATTRIBUTE_NAME = re.compile(r"^\s*(\w+(?:::\w+)?)")
 
-# [[noreturn]] changes what the optimizer may assume about a function's control
-# flow, and [[fallthrough]] / [[maybe_unused]] silence a warning the build
-# promotes to an error; all three are load-bearing on the compiler. Nothing
-# else in the standard attribute grammar is: [[nodiscard]] and the rest are
-# decorative, which is what this project's rule refuses.
-ALLOWED_ATTRIBUTES = frozenset({"noreturn", "fallthrough", "maybe_unused"})
+# [[fallthrough]] and [[maybe_unused]] silence a warning the build promotes to
+# an error; the rest of the standard attribute grammar is decorative.
+ALLOWED_ATTRIBUTES = frozenset({"fallthrough", "maybe_unused"})
 
 
 def line_of(text: str, index: int) -> int:

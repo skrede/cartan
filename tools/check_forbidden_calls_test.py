@@ -111,8 +111,11 @@ CASES = [
 
     ("a decorative attribute", {"lib/attr.h": "[[nodiscard]] int f();\n", "cmake/Supplier.cmake": PIN},
      1, "[[nodiscard]] is a decorative attribute"),
-    ("a compiler-required attribute is accepted",
+    ("noreturn is a decorative attribute",
      {"lib/attr.h": "[[noreturn]] void die();\n", "cmake/Supplier.cmake": PIN},
+     1, "[[noreturn]] is a decorative attribute"),
+    ("a compiler-required attribute is accepted",
+     {"lib/attr.h": "[[maybe_unused]] int x = 0;\n", "cmake/Supplier.cmake": PIN},
      0, "no forbidden call"),
 
     ("axis squaredNorm re-derived in the model sink",
