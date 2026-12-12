@@ -15,6 +15,7 @@
 
 #include "cartan/serial/fk/fk_result.h"
 #include "cartan/serial/fk/detail/shape_validation.h"
+#include "cartan/serial/fk/detail/fk_renormalization.h"
 #include "cartan/serial/fk/detail/axis_specializations.h"
 
 #include "cartan/serial/chain/joint_state.h"
@@ -34,9 +35,9 @@ namespace detail
 /// Runtime-loop PoE accumulation for dynamic or large (N >= 8) chains.
 /// Lynch & Park, Modern Robotics, Eq. 4.10, p. 138.
 ///
-/// Accumulator runs in fast_policy to skip per-step quaternion renormalize.
-/// Drift across N successive unit-quaternion products is bounded by
-/// O(N * eps), well below downstream tolerances at N <= 7.
+/// The accumulator composes with the trusted product, whose drift grows as
+/// O(N * eps) with no bound on N here, so it is renormalized whenever the drift
+/// passes fk_drift_threshold_v, before it reaches an intermediate.
 template <typename Scalar, int N>
 fk_result<Scalar, N> fk_loop(
     const kinematic_chain<Scalar, N>& chain,
@@ -58,6 +59,7 @@ fk_result<Scalar, N> fk_loop(
                 detail::exp_joint_runtime(
                     chain.kind(i), q(i),
                     axes[static_cast<std::size_t>(i)]));
+            detail::renormalize_if_drifted<N>(accum);
             result.intermediates.emplace_back(accum, trusted_unit);
         }
     }
@@ -69,6 +71,7 @@ fk_result<Scalar, N> fk_loop(
                 detail::exp_joint_runtime(
                     chain.kind(i), q(i),
                     axes[static_cast<std::size_t>(i)]));
+            detail::renormalize_if_drifted<N>(accum);
             result.intermediates[static_cast<std::size_t>(i)] =
                 se3<Scalar>(accum, trusted_unit);
         }
@@ -82,7 +85,8 @@ fk_result<Scalar, N> fk_loop(
 /// Uses index_sequence fold expression for zero-overhead expansion.
 /// Lynch & Park, Modern Robotics, Eq. 4.10, p. 138.
 ///
-/// Accumulator runs in fast_policy to skip per-step quaternion renormalize.
+/// Accumulator runs in fast_policy to skip per-step quaternion renormalize;
+/// seven trusted products stay far inside the drift threshold, so none is needed.
 template <typename Scalar, int N, std::size_t... Is>
 fk_result<Scalar, N> fk_unrolled_impl(
     const kinematic_chain<Scalar, N>& chain,
@@ -192,6 +196,7 @@ forward_kinematics_unchecked(
                 using Joint = std::tuple_element_t<I, joint_tuple>;
                 accum = accum.compose_trusted(detail::exp_joint<Joint>(
                     q(static_cast<int>(I)), chain.axis(static_cast<int>(I))));
+                detail::renormalize_if_drifted<N>(accum);
                 result.intermediates[I] = se3<Scalar>(accum, trusted_unit);
             }.template operator()<Is>()
         ), ...);
@@ -250,6 +255,7 @@ forward_kinematics_unchecked(
     {
         accum = accum.compose_trusted(
             se3<Scalar>::exp(chain.axis(i).to_vector() * q(i)));
+        detail::renormalize_if_drifted<N>(accum);
         result.intermediates[static_cast<std::size_t>(i)] =
             se3<Scalar>(accum, trusted_unit);
     }

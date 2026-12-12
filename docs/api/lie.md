@@ -186,10 +186,16 @@ unit-length (e.g. exact axis-angle output from `exp`, conjugate of a
 unit, identity construction, or an FK accumulator's per-step output).
 Construction with the tag skips the normalize step unconditionally;
 debug builds still validate via `assert()`. The canonical hot-path use
-sites are inside FK accumulators where `so3` / `se3` products of unit
-quaternions accumulate `O(N * eps)` deviation that is cheaper to absorb
-into a single final renormalize than to spend at every per-step
-construction.
+sites are inside FK accumulators, which compose with the trusted product
+and so accumulate `O(N * eps)` deviation from unit length across `N`
+joints. Rather than normalize at every step, an accumulator renormalizes
+its running product only when the squared-norm deviation passes
+`sqrt(epsilon) / 16` -- sixteen times inside the bound the debug assertion
+checks. Ordinary chains never reach that threshold (a seven-joint float
+chain drifts about `1e-6`, a double chain about `1e-15`), so their results
+are the unrenormalized products bit for bit; only chains hundreds of float
+joints long or longer are repaired. The matrix-form FK applies the same
+threshold to its rotation matrix and re-orthonormalizes it by Gram-Schmidt.
 
 Pass as the second argument to `so3(quaternion, trusted_unit_t)`,
 `se3(se3<P2>, trusted_unit_t)`, or any other constructor / method that

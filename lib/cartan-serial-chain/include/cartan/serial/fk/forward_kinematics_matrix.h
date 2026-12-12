@@ -16,6 +16,7 @@
 #include "cartan/types.h"
 
 #include "cartan/serial/fk/detail/shape_validation.h"
+#include "cartan/serial/fk/detail/fk_renormalization.h"
 #include "cartan/serial/fk/detail/axis_specializations.h"
 
 #include "cartan/serial/chain/joint_state.h"
@@ -105,6 +106,7 @@ fk_matrix_result<Scalar, N> forward_kinematics_matrix_unchecked(
         R_new.noalias() = R * R_step;
         p = p_new;
         R = R_new;
+        detail::reorthonormalize_if_drifted<N>(R);
         result.intermediates[static_cast<std::size_t>(i)] = pose_matrix<Scalar>{R, p};
     }
 
@@ -163,6 +165,7 @@ forward_kinematics_matrix_unchecked(
                 R_new.noalias() = R * R_step;
                 p = p_new;
                 R = R_new;
+                detail::reorthonormalize_if_drifted<N>(R);
                 result.intermediates[I] = pose_matrix<Scalar>{R, p};
             }.template operator()<Is>()
         ), ...);
