@@ -31,6 +31,7 @@
 #include "cartan/serial/ik/detail/convergence.h"
 #include "cartan/serial/ik/detail/stall_detection.h"
 #include "cartan/serial/ik/detail/setup_validation.h"
+#include "cartan/serial/ik/detail/entry_convergence.h"
 #include "cartan/serial/ik/detail/limit_enforcement.h"
 #include "cartan/serial/ik/detail/criteria_validation.h"
 #include "cartan/serial/ik/solver/detail/halton_seed_generator.h"
@@ -192,6 +193,7 @@ public:
         m_aborted = false;
 
         initialize_attempt(chain, target, q0, criteria, weight);
+        m_entry_seed = m_q != q0 ? std::optional<position_type>(q0) : std::nullopt;
     }
 
     step_result<scalar_type> step(const Chain& chain, int N)
@@ -210,6 +212,12 @@ public:
         if (m_aborted)
         {
             return {ik_status::aborted, {0, m_error_norm}};
+        }
+        if (auto entry = entry_status(chain, N); entry)
+        {
+            ++m_total_iterations;
+            update_best(chain);
+            return {*entry, {1, m_error_norm}};
         }
         while (units < N && m_status != ik_status::converged)
         {
@@ -274,6 +282,23 @@ private:
         }
         return cartan::detail::tolerance_status<scalar_type>({m_options.initial_lambda_factor, m_options.stall_threshold,
             m_options.divergence_factor, m_options.trust_region_radius});
+    }
+
+    // Held only when clamping moved the seed, which can hide a target it already meets.
+    std::optional<ik_status> entry_status(const Chain& chain, int N)
+    {
+        if (!m_entry_seed || N <= 0 || m_status != ik_status::running)
+        {
+            return std::nullopt;
+        }
+        auto entry = cartan::detail::converged_at_entry(chain, m_target, *m_entry_seed, m_criteria, m_error_norm);
+        if (entry)
+        {
+            m_q = *m_entry_seed;
+            m_status = *entry;
+        }
+        m_entry_seed.reset();
+        return entry;
     }
 
     // Retain the best-so-far iterate lexicographically: a feasible iterate always
@@ -689,6 +714,7 @@ private:
     position_type m_q_min;
     position_type m_q_max;
     position_type m_seed_reference;
+    std::optional<position_type> m_entry_seed;
     vector6<scalar_type> m_V_b{vector6<scalar_type>::Zero()};
     convergence_criteria<scalar_type> m_criteria{};
     error_weight<scalar_type> m_weight{};

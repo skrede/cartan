@@ -491,6 +491,23 @@ Accounting / observability metrics returned by `step()`. `units_consumed`
 is the number of algorithmic work units charged by the call;
 `error_norm` is the most recent task-error magnitude.
 
+Every convergence-detecting pass bills one work unit, in every native policy:
+the forward kinematics, the body twist and the tolerance test are the work, so a
+`step()` that only detects convergence reports `units_consumed == 1`, never
+zero, and the runner's rule that a zero-unit step has spent its budget never
+sees a converged step. A runner driven one `step()` at a time and one driven by
+`solve()` therefore charge the same total under every objective. A policy's
+`iterations()` counts update steps and is not affected by this rule; `dls` and
+`projected_lm` also count a detecting pass there.
+
+The first `step()` after `setup()` tests the seed before updating it. A seed
+already within tolerance is reported `converged` after one unit, with its
+in-box representative as the solution (a revolute joint whole turns outside its
+limits is wrapped back), or `joint_limit_hit` when its pose is reachable only
+outside the joint box. `newton_raphson`, `lbfgsb` and `projected_lm` clamp the
+seed into the box in `setup()`; they run this test on the seed as given, before
+the clamp, so a clamp cannot turn an on-target seed into a search.
+
 ### step_result
 
 <!-- cartan:unbuilt kind=declaration -->

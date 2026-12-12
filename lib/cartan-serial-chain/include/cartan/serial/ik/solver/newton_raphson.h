@@ -17,6 +17,7 @@
 #include "cartan/serial/ik/detail/convergence.h"
 #include "cartan/serial/ik/detail/stall_detection.h"
 #include "cartan/serial/ik/detail/setup_validation.h"
+#include "cartan/serial/ik/detail/entry_convergence.h"
 #include "cartan/serial/ik/detail/limit_enforcement.h"
 #include "cartan/serial/ik/detail/criteria_validation.h"
 
@@ -129,6 +130,7 @@ public:
         }
 
         m_q = m_q.cwiseMax(m_lower).cwiseMin(m_upper);
+        m_entry_seed = m_q != q0 ? std::optional<position_type>(q0) : std::nullopt;
 
         auto result = ObjectivePolicy::evaluate(chain, m_target, m_q, m_weight);
         m_error_norm = result.body_error.norm();
@@ -138,6 +140,10 @@ public:
     step_result<scalar_type> step(const Chain& chain, int N)
     {
         m_status = cartan::detail::chain_bound_status(m_status, m_setup_joints, chain);
+        if (auto entry = entry_status(chain, N); entry)
+        {
+            return {*entry, {1, m_error_norm}};
+        }
 
         int units = 0;
         while (units < N && m_status == ik_status::running)
@@ -155,6 +161,7 @@ public:
             {
                 m_error_norm = body_error.norm();
                 m_status = ik_status::converged;
+                ++units;
                 break;
             }
 
@@ -236,6 +243,7 @@ private:
     position_type m_q;
     position_type m_lower;
     position_type m_upper;
+    std::optional<position_type> m_entry_seed;
     convergence_criteria<scalar_type> m_criteria{};
     error_weight<scalar_type> m_weight{};
     options m_options{};
@@ -254,6 +262,23 @@ private:
         }
         return cartan::detail::tolerance_status<scalar_type>({m_options.epsilon, m_options.line_search_c, m_options.line_search_shrink,
             m_options.stall_threshold, m_options.divergence_factor});
+    }
+
+    // Held only when clamping moved the seed, which can hide a target it already meets.
+    std::optional<ik_status> entry_status(const Chain& chain, int N)
+    {
+        if (!m_entry_seed || N <= 0 || m_status != ik_status::running)
+        {
+            return std::nullopt;
+        }
+        auto entry = cartan::detail::converged_at_entry(chain, m_target, *m_entry_seed, m_criteria, m_error_norm);
+        if (entry)
+        {
+            m_q = *m_entry_seed;
+            m_status = *entry;
+        }
+        m_entry_seed.reset();
+        return entry;
     }
 };
 

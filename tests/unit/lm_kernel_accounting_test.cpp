@@ -115,7 +115,7 @@ TEST_CASE("the LM loop's kernel charges per budget", "[ik][lm][accounting]")
         REQUIRE(counts.fk == counts.jac);
 
         REQUIRE(through.converged == row.converged);
-        REQUIRE(through.iterations == (row.converged ? row.jac - 1 : row.jac));
+        REQUIRE(through.iterations == row.jac);
 
         // What makes the counts attributable: substituting the adaptor has to
         // count the solve rather than compute a different one.

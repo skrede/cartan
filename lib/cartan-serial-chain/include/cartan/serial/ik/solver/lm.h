@@ -181,6 +181,7 @@ public:
                         m_q, chain, cartan::detail::default_feasibility_tol<scalar_type>())
                     ? ik_status::converged
                     : ik_status::joint_limit_hit;
+                ++units;
                 break;
             }
 
