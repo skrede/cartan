@@ -3,6 +3,7 @@
 
 #include "cartan/analytical/analytical_types.h"
 #include "cartan/analytical/analytical_solver.h"
+#include "cartan/analytical/analytical_tolerances.h"
 
 #include "cartan/analytical/detail/clamped_trig.h"
 #include "cartan/analytical/detail/fk_verification.h"
@@ -47,18 +48,30 @@ public:
     /// is admitted: the constant home-bend angle is carried into the joint-2
     /// solutions by the constructor, so the closed form reconstructs a
     /// bent-home arm and recovers the straight case when the bend is zero.
+    /// The tolerances are validated first.
     static cartan::expected<planar_2r_solver, analytical_error<scalar_type>>
     make(const Chain& chain,
-         verification_tolerance<scalar_type> tolerance
-             = default_verification_tolerance_v<scalar_type>)
+         analytical_tolerances<scalar_type> tolerances = default_tolerances())
     {
+        if (std::optional<analytical_failure> failure = detail::tolerance_failure(tolerances))
+            return cartan::unexpected(analytical_error<scalar_type>{*failure, std::nullopt});
         if (std::optional<analytical_error<scalar_type>> rejection
-                = reject_chain(chain, tolerance.position()))
-        {
+                = reject_chain(chain, tolerances.verification.position()))
             return cartan::unexpected(*rejection);
-        }
+        return planar_2r_solver(chain, tolerances);
+    }
 
-        return planar_2r_solver(chain, tolerance);
+    /// The reach and plane gates take the back-check's position threshold, so a
+    /// target they admit is one the back-check can certify.
+    static constexpr analytical_tolerances<scalar_type> default_tolerances()
+    {
+        constexpr scalar_type position = default_verification_tolerance_v<scalar_type>.position();
+        return analytical_tolerances<scalar_type>{
+            .verification = default_verification_tolerance_v<scalar_type>,
+            .length = length_tolerance<scalar_type>(position),
+            .direction = default_direction_tolerance_v<scalar_type>,
+            .shoulder_singularity = length_tolerance<scalar_type>(position),
+            .wrist_singularity = default_wrist_singularity_tolerance_v<scalar_type>};
     }
 
     cartan::expected<
@@ -125,7 +138,7 @@ public:
         for (std::size_t i = 0; i < static_cast<std::size_t>(result.count); ++i)
         {
             if (detail::verify_analytical_solution(
-                    m_chain, result.solutions[i], target, false, m_tolerance))
+                    m_chain, result.solutions[i], target, false, m_tolerances.verification))
             {
                 verified.solutions[static_cast<std::size_t>(verified_count++)]
                     = result.solutions[i];
@@ -154,7 +167,7 @@ private:
     Scalar m_link_length_1{};
     Scalar m_link_length_2{};
     Scalar m_home_bend{};
-    verification_tolerance<Scalar> m_tolerance;
+    analytical_tolerances<Scalar> m_tolerances;
     vector3<Scalar> m_base_point{vector3<Scalar>::Zero()};
     vector3<Scalar> m_plane_normal{vector3<Scalar>::Zero()};
     vector3<Scalar> m_basis_u{vector3<Scalar>::Zero()};
@@ -162,9 +175,9 @@ private:
 
     planar_2r_solver(
         const Chain& chain,
-        verification_tolerance<scalar_type> tolerance)
+        const analytical_tolerances<scalar_type>& tolerances)
         : m_chain(chain)
-        , m_tolerance(tolerance)
+        , m_tolerances(tolerances)
     {
         const auto& s0 = chain.axis(0);
         const auto& s1 = chain.axis(1);
@@ -235,12 +248,12 @@ private:
 
     /// The targets the planar closed form has no answer for, decided ahead of
     /// the law of cosines that divides by the in-plane distance. Every gate
-    /// compares a length against the acceptance length the back-check applies.
-    /// An absent diagnostic means the target passed all four.
+    /// compares a length against the length field. An absent diagnostic means
+    /// the target passed all four.
     std::optional<analytical_error<Scalar>> reject_target(
         Scalar out_of_plane, Scalar dist) const
     {
-        Scalar accept = m_tolerance.position();
+        Scalar accept = m_tolerances.length.value();
         Scalar max_reach = m_link_length_1 + m_link_length_2;
         Scalar min_reach = std::abs(m_link_length_1 - m_link_length_2);
 

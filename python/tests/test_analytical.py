@@ -763,10 +763,12 @@ def test_analytical_result_fields_are_read_only(
 def test_opw_orientation_tolerance_gates_independently() -> None:
     """The orientation keyword reaches the FK back-check's orientation field.
 
-    A threshold of zero needs no residual band: no norm is below zero, so every
-    branch must be refused. Before this keyword existed, position_tolerance bound
-    both halves of the check, and a caller had no way to tighten one alone.
+    The smallest positive threshold needs no residual band: no residual of a
+    posed target is below it, so every branch must be refused. Before this
+    keyword existed, position_tolerance bound both halves of the check, and a
+    caller had no way to tighten one alone.
     """
+    smallest = np.nextafter(0.0, 1.0)
     chain = _make_kr6_opw_chain()
     params = _kr6_opw_params()
     q_known = np.array([0.3, -0.4, 0.5, 0.2, -0.3, 0.1], dtype=np.float64)
@@ -778,11 +780,33 @@ def test_opw_orientation_tolerance_gates_independently() -> None:
     assert len(admitted.solutions) >= 1
 
     refused = cartan.analytical.solve_opw_6r(
-        chain, params, target, position_tolerance=1e-6, orientation_tolerance=0.0)
+        chain, params, target, position_tolerance=1e-6, orientation_tolerance=smallest)
     assert refused.status != cartan.AnalyticalStatus.ok
     assert len(refused.solutions) == 0
 
     unwrapped = cartan.analytical.solve_unwrapped_opw_6r(
-        chain, params, target, position_tolerance=1e-6, orientation_tolerance=0.0)
+        chain, params, target, position_tolerance=1e-6, orientation_tolerance=smallest)
     assert unwrapped.status != cartan.AnalyticalStatus.ok
     assert len(unwrapped.solutions) == 0
+
+
+@pytest.mark.parametrize(
+    "solve",
+    [cartan.analytical.solve_opw_6r, cartan.analytical.solve_unwrapped_opw_6r])
+@pytest.mark.parametrize(
+    ("keyword", "value", "status"),
+    [
+        ("position_tolerance", float("nan"), cartan.AnalyticalStatus.non_finite_input),
+        ("singularity_tolerance", -1.0, cartan.AnalyticalStatus.invalid_tolerance),
+    ])
+def test_opw_tolerance_keywords_are_validated(solve, keyword, value, status) -> None:
+    """A tolerance keyword is checked before it gates anything, so a reachable
+    target is refused with the status naming what is wrong with the keyword."""
+    chain = _make_kr6_opw_chain()
+    q_known = np.array([0.3, -0.4, 0.5, 0.2, -0.3, 0.1], dtype=np.float64)
+    target = cartan.forward_kinematics(chain, q_known)
+
+    result = solve(chain, _kr6_opw_params(), target, **{keyword: value})
+
+    assert result.status == status
+    assert len(result.solutions) == 0

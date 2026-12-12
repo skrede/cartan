@@ -243,8 +243,10 @@ inline UnwrappedResult unwrap_analytical_result(const char *fn_name, const KC &c
 inline AnalyticalResult solve_opw_result(const KC &chain, const OPWParametersd &params, const SE3d &target, double position_tolerance, double singularity_tolerance,
                                          double orientation_tolerance)
 {
-    auto solver = cartan::opw_6r_solver<KC>::make(
-        chain, params, cartan::verification_tolerance<double>(position_tolerance, orientation_tolerance), singularity_tolerance);
+    auto tolerances = cartan::opw_6r_solver<KC>::default_tolerances();
+    tolerances.verification = cartan::verification_tolerance<double>(position_tolerance, orientation_tolerance);
+    tolerances.wrist_singularity = cartan::direction_tolerance<double>(singularity_tolerance);
+    auto solver = cartan::opw_6r_solver<KC>::make(chain, params, tolerances);
     if(!solver)
     {
         return to_analytical_error_result(solver.error());
@@ -448,7 +450,9 @@ void register_analytical(nb::module_ &m)
             "unit; orientation_tolerance bounds its orientation residual, the "
             "norm of the residual rotation vector in radians; "
             "singularity_tolerance is the dimensionless |sin(theta5)| below "
-            "which the wrist fold path is taken.",
+            "which the wrist fold path is taken. A NaN or infinite tolerance is "
+            "reported as non_finite_input and a zero or negative one as "
+            "invalid_tolerance, rather than used.",
             nb::arg("chain"), nb::arg("params"), nb::arg("target").noconvert(),
             nb::arg("position_tolerance") = cartan::opw_6r_solver<KC>::default_position_tolerance,
             nb::arg("singularity_tolerance") = cartan::opw_6r_solver<KC>::default_singularity_tolerance,
@@ -472,7 +476,8 @@ void register_analytical(nb::module_ &m)
             "orientation_tolerance bounds its orientation residual, the norm of "
             "the residual rotation vector in radians; singularity_tolerance is "
             "the dimensionless |sin(theta5)| below which the wrist fold path is "
-            "taken.",
+            "taken. A NaN or infinite tolerance is reported as non_finite_input "
+            "and a zero or negative one as invalid_tolerance, rather than used.",
             nb::arg("chain"), nb::arg("params"), nb::arg("target").noconvert(), nb::kw_only(), nb::arg("q_seed") = nb::none(),
             nb::arg("position_tolerance") = cartan::opw_6r_solver<KC>::default_position_tolerance,
             nb::arg("singularity_tolerance") = cartan::opw_6r_solver<KC>::default_singularity_tolerance,

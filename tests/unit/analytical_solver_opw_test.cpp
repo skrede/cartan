@@ -1,5 +1,6 @@
 #include "../support/kinematics_helpers.h"
 #include "../support/joint_limits_helpers.h"
+#include "../support/analytical_tolerance_helpers.h"
 
 #include "cartan/analytical.h"
 #include "cartan/serial_chain.h"
@@ -10,6 +11,7 @@
 
 #include <array>
 #include <cmath>
+#include <limits>
 #include <random>
 #include <vector>
 #include <numbers>
@@ -22,6 +24,18 @@ using namespace cartan;
 // independent forward map at 1e-9 (never trusting the solver's own report).
 static constexpr double check_tolerance = 1e-9;
 static constexpr verification_tolerance<double> acceptance(check_tolerance, check_tolerance);
+static constexpr double smallest = std::numeric_limits<double>::denorm_min();
+
+using kr6_solver = opw_6r_solver<decltype(fixtures::make_kr6_r900_opw_chain<double>())>;
+
+// The default bundle with the back-check and the wrist fold replaced.
+static analytical_tolerances<double> opw_gates(
+    verification_tolerance<double> verification, double wrist_singularity = kr6_solver::default_singularity_tolerance)
+{
+    auto tolerances = testing::verified_to<kr6_solver>(verification);
+    tolerances.wrist_singularity = direction_tolerance<double>(wrist_singularity);
+    return tolerances;
+}
 
 using non_parallel_6r_chain = static_chain<double, revolute_z, revolute_y, revolute_x,
     revolute_x, revolute_y, revolute_x>;
@@ -74,7 +88,7 @@ TEST_CASE("OPW: FK round-trip reconstructs KR6 R900 targets at 1e-9 over a "
     // set to it, so every emitted solution already reconstructs the target to
     // 1e-9 in position and in orientation. The independent re-check below then
     // holds for every returned solution, not merely the best one.
-    auto solver = opw_6r_solver<decltype(chain)>::make(chain, params, acceptance);
+    auto solver = opw_6r_solver<decltype(chain)>::make(chain, params, opw_gates(acceptance));
     REQUIRE(solver.has_value());
 
     std::mt19937_64 rng(0xC0FFEE1234ull);
@@ -153,7 +167,7 @@ TEST_CASE("OPW: wrist singularity returns FK-verified folded solutions")
     // FK-verifies at 1e-9" holds: at the exact locus the fold is exact, and any
     // alternate branch that only reaches 1e-8 near a secondary singularity is
     // filtered rather than reported.
-    auto solver = opw_6r_solver<decltype(chain)>::make(chain, params, acceptance);
+    auto solver = opw_6r_solver<decltype(chain)>::make(chain, params, opw_gates(acceptance));
     REQUIRE(solver.has_value());
 
     // Targets ON the wrist-singular locus: internal theta5 = q(4) = 0 exactly,
@@ -239,13 +253,15 @@ TEST_CASE("OPW: the sin(theta5) fold threshold sits in the empirical "
     }
 
     // Worst-case FK error of the fold path (sing_tol above delta) versus the
-    // naive path (sing_tol = 0) at a given distance delta from the locus.
+    // naive path at a given distance delta from the locus. The threshold must
+    // be positive, so the naive path still folds wherever sin(theta5) computes
+    // to exactly zero.
     auto worst_pair = [&](double delta) -> std::pair<double, double>
     {
         auto fold = *opw_6r_solver<decltype(chain)>::make(
-            chain, params, permissive, delta * 3.0);
+            chain, params, opw_gates(permissive, delta * 3.0));
         auto naive = *opw_6r_solver<decltype(chain)>::make(
-            chain, params, permissive, 0.0);
+            chain, params, opw_gates(permissive, smallest));
 
         double fold_worst = 0.0;
         double naive_worst = 0.0;
@@ -270,8 +286,7 @@ TEST_CASE("OPW: the sin(theta5) fold threshold sits in the empirical "
         return {fold_worst, naive_worst};
     };
 
-    // Report the transition for the record (observed crossover ~2.2e-8..3.1e-8
-    // for this arm; the naive path wins above it, the fold wins below).
+    // Report the transition for the record.
     for (double d : {1e-6, 1e-7, 3e-8, 2e-8, 1e-8, 1e-9})
     {
         auto [f, n] = worst_pair(d);
@@ -289,7 +304,9 @@ TEST_CASE("OPW: the sin(theta5) fold threshold sits in the empirical "
     auto [fb, nb] = worst_pair(below);
     INFO("below-band delta = " << below
          << " fold_worst = " << fb << " naive_worst = " << nb);
-    CHECK(fb < nb);              // fold must win below the band
+    // Below the band the naive worst case comes from poses whose sin(theta5)
+    // computes to zero, which both solvers fold, so the two tie there.
+    CHECK(fb <= nb);
 
     auto [fa, na] = worst_pair(above);
     INFO("above-band delta = " << above
@@ -307,9 +324,10 @@ TEST_CASE("OPW: the solver forwards both fields of its own tolerance to the "
 {
     // The pre-change code passed the position tolerance to both comparisons and
     // said so in a comment. That spelling is indistinguishable from the correct
-    // one under any symmetric tolerance, so the two fields are driven to zero
-    // one at a time: no norm is below zero, and a solver reusing one field for
-    // both would return every branch from the first probe.
+    // one under any symmetric tolerance, so the two fields are driven to the
+    // smallest positive threshold one at a time: no residual is below it, and a
+    // solver reusing one field for both would return every branch from the
+    // first probe.
     auto chain = fixtures::make_kr6_r900_opw_chain<double>();
     auto params = fixtures::kr6_r900_opw_parameters<double>();
     Eigen::Vector<double, 6> q_known;
@@ -322,17 +340,18 @@ TEST_CASE("OPW: the solver forwards both fields of its own tolerance to the "
     REQUIRE(all.has_value());
     REQUIRE(all->count >= 1);
 
-    auto zero_orientation = opw_6r_solver<decltype(chain)>::make(
-        chain, params, verification_tolerance<double>(1e-6, 0.0));
-    REQUIRE(zero_orientation.has_value());
-    CHECK_FALSE(zero_orientation->solve(target).has_value());
+    auto tight_orientation = opw_6r_solver<decltype(chain)>::make(
+        chain, params, opw_gates(verification_tolerance<double>(1e-6, smallest)));
+    REQUIRE(tight_orientation.has_value());
+    CHECK_FALSE(tight_orientation->solve(target).has_value());
 
     // The mirror. The KR6 wrist axes meet exactly, so the factory's sphericity
-    // gate still admits at a zero position field and the probe reaches solve().
-    auto zero_position = opw_6r_solver<decltype(chain)>::make(
-        chain, params, verification_tolerance<double>(0.0, 1e-6));
-    REQUIRE(zero_position.has_value());
-    CHECK_FALSE(zero_position->solve(target).has_value());
+    // gate still admits at the smallest position field and the probe reaches
+    // solve().
+    auto tight_position = opw_6r_solver<decltype(chain)>::make(
+        chain, params, opw_gates(verification_tolerance<double>(smallest, 1e-6)));
+    REQUIRE(tight_position.has_value());
+    CHECK_FALSE(tight_position->solve(target).has_value());
 
     // Neither zero probe separates the two fields from a swap of them, because
     // on an exactly-posed target both residuals are round-off. Just off the
@@ -344,7 +363,7 @@ TEST_CASE("OPW: the solver forwards both fields of its own tolerance to the "
     q_fold << 0.3, -0.4, 0.5, 0.2, 1e-4, 0.1;
     auto fold_target = testing::fk_at(chain, q_fold).end_effector;
     auto folded = opw_6r_solver<decltype(chain)>::make(
-        chain, params, verification_tolerance<double>(1e-5, 1e-4), 3e-4);
+        chain, params, opw_gates(verification_tolerance<double>(1e-5, 1e-4), 3e-4));
     REQUIRE(folded.has_value());
     auto fold_result = folded->solve(fold_target);
     REQUIRE(fold_result.has_value());

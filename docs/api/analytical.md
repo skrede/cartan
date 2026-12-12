@@ -31,6 +31,7 @@ See [IK Methods](../background/ik-methods.md) | [PoE Kinematics](../background/p
 | `cartan::length_tolerance`, `direction_tolerance`, `verification_tolerance` | `#include <cartan/analytical/analytical_types.h>` |
 | `cartan::analytical_tolerances`, `default_wrist_singularity_tolerance_v` | `#include <cartan/analytical/analytical_tolerances.h>` |
 | `cartan::analytical_solver` concept | `#include <cartan/analytical/analytical_solver.h>` |
+| `cartan::unwrapped_solver` | `#include <cartan/analytical/unwrapped_solver.h>` |
 
 ## Result Types
 
@@ -189,7 +190,8 @@ epsilons, below what a `float` forward map reconstructs, so at that value a
 The specialization widens the FK back-check and the make-time geometry gates
 that share its position threshold; it reaches another gate only where a
 solver's `default_tolerances()` copies it there, as the Pieper solver's does for
-its subproblem length gates and its shoulder gate.
+its subproblem length gates and its shoulder gate, and the planar 2R solver's
+does for its reach and plane gates.
 
 A tolerance is named for the quantity it measures. `verification_tolerance`
 carries the FK back-check's position (linear unit) and orientation (radians, as
@@ -251,18 +253,19 @@ replace the field you mean to change.
 | Field | Gate that reads it |
 | --- | --- |
 | `verification` | the FK back-check; its `position()` also bounds the make-time geometry gates |
-| `length` | the Paden-Kahan length gates (subproblems 2 and 3), relative to the working radius |
+| `length` | the Paden-Kahan length gates (subproblems 2 and 3), relative to the working radius; the planar 2R reach and plane gates, compared absolutely |
 | `direction` | the Paden-Kahan direction gates (`paden_kahan_1_direction` in the Pieper wrist) |
 | `shoulder_singularity` | the Pieper shoulder cylinder, compared absolutely against the wrist center's distance from the first axis |
-| `wrist_singularity` | the bound on `abs(sin(theta5))` below which the ortho-parallel wrist is singular; validated but not read by the Pieper and 3R solvers |
+| `wrist_singularity` | the bound on `abs(sin(theta5))` below which the ortho-parallel wrist fold is taken; validated but not read by the 2R, 3R and Pieper solvers |
 
 The make-time geometry gates read `verification.position()` on purpose: a
 chain admitted at the back-check's own position threshold is guaranteed at
 least one branch that verifies to it, and a separate field would break that
 guarantee.
 
-`pieper_6r_solver::make` and `spatial_3r_solver::make` validate every field
-before any geometry check: a NaN or infinite value is
+`planar_2r_solver::make`, `spatial_3r_solver::make`, `pieper_6r_solver::make`
+and `opw_6r_solver::make` validate every field, including the ones they do not
+read, before any geometry check: a NaN or infinite value is
 `analytical_failure::non_finite_input`, and a zero or negative one is
 `analytical_failure::invalid_tolerance`. The non-finite test runs first, so a
 bundle holding both a NaN and a negative value is reported as non-finite.
@@ -278,6 +281,10 @@ the back-check's position threshold, so the `float` widening reaches them; the
 | `direction` | `1e-6` | `1e-6` | `1e-6` | `1e-6` |
 | `shoulder_singularity` | `1e-6` | `1e-4` | `1e-6` | `1e-4` |
 | `wrist_singularity` | `2.5e-8` | `2.5e-8` | `2.5e-8` | `2.5e-8` |
+
+The planar 2R and ortho-parallel defaults are the Pieper column at each scalar.
+For 2R that ties the reach and plane gates to the back-check's position
+threshold, so a target they admit is one the back-check can certify.
 
 ### paden_kahan_2_result
 
@@ -485,18 +492,20 @@ static constexpr int max_solutions = 2;
 ```cpp
 static cartan::expected<planar_2r_solver, analytical_error<scalar_type>>
 make(const chain_type& chain,
-     verification_tolerance<scalar_type> tolerance
-         = default_verification_tolerance_v<scalar_type>);
+     analytical_tolerances<scalar_type> tolerances = default_tolerances());
+
+static constexpr analytical_tolerances<scalar_type> default_tolerances();
 ```
 
-The only public construction path. Rejects, with
+The only public construction path. It first validates `tolerances` (see
+[analytical_tolerances](#analytical_tolerances)), then rejects, with
 `analytical_failure::degenerate_geometry` and no `workspace_distance`:
 
 | Rejected chain | Why the derivation needs it |
 | --- | --- |
 | not exactly two joints, or a non-revolute joint | the closed form is a two-revolute one |
 | axes not parallel (their cross product exceeds `sqrt(epsilon)`) | non-parallel axes share no plane, so there is no mechanism plane to solve in |
-| home end-effector further than `tolerance.position()` from the plane through the first axis point | the second link length the derivation names is an in-plane length |
+| home end-effector further than `tolerances.verification.position()` from the plane through the first axis point | the second link length the derivation names is an in-plane length |
 | either link shorter than `sqrt(epsilon)` | the law of cosines divides by both |
 
 The second joint needs no such test: a screw axis carries a line rather than a
@@ -507,10 +516,14 @@ identically.
 
 An admitted chain then pre-computes the link lengths, the base point, and an
 orthonormal basis for the mechanism plane; construction is `O(1)` in the chain's
-joint count. The tolerance is also the bound the FK back-check applies to each
+joint count. `verification` is the bound the FK back-check applies to each
 candidate: `position()` is a distance in the chain's linear unit and
 `orientation()` an angle in radians. This solver solves position only, so only
-`position()` gates its results.
+`position()` gates its results. The solve-time reach and plane gates read
+`length`, compared absolutely as a distance; widening `verification` alone
+leaves them where they were, so a target beyond the reach is still
+`unreachable`. `direction`, `shoulder_singularity` and `wrist_singularity` are
+validated but not read.
 
 ### Method
 
@@ -523,14 +536,13 @@ solve(const se3<scalar_type>& target) const;
 Solves position-only IK for the given target end-effector pose.
 
 The derivation assumes a target lying in the mechanism plane, and that plane is
-the reachable set: a target whose distance out of it exceeds the tolerance's
-`position()` is `analytical_failure::unreachable` and carries that distance as
-its `workspace_distance`. The in-plane distance is then compared, as a length,
-against the reach interval `[|L1 - L2|, L1 + L2]` widened by the same
-acceptance length; a target outside the interval is `unreachable` and carries
-the deficit at whichever inequality failed. A target within the acceptance
-length of a reach boundary is solved rather than refused, so the gate and the
-back-check agree on what counts as the same point.
+the reachable set: a target whose distance out of it exceeds `length` is
+`analytical_failure::unreachable` and carries that distance as its
+`workspace_distance`. The in-plane distance is then compared against the reach
+interval `[|L1 - L2|, L1 + L2]` widened by the same length; a target outside the interval is `unreachable` and carries
+the deficit at whichever inequality failed. At the defaults a target within the
+back-check's position threshold of a reach boundary is solved rather than
+refused, so the gate and the back-check agree on what counts as the same point.
 
 Equal links reaching the base point are `analytical_failure::singular_configuration`,
 with no `workspace_distance` and no solutions. The shoulder angle is free there
@@ -781,33 +793,62 @@ unchecked.
 static cartan::expected<opw_6r_solver, analytical_error<scalar_type>>
 make(const chain_type& chain,
      const opw_parameters<scalar_type>& params,
-     verification_tolerance<scalar_type> tolerance
-         = default_verification_tolerance_v<scalar_type>,
-     scalar_type singularity_tolerance = default_singularity_tolerance);
+     analytical_tolerances<scalar_type> tolerances = default_tolerances());
+
+static constexpr analytical_tolerances<scalar_type> default_tolerances();
 
 static constexpr scalar_type default_position_tolerance;
 static constexpr scalar_type default_orientation_tolerance;
 static constexpr scalar_type default_singularity_tolerance;
 ```
 
-There is no public constructor: `make` validates the OPW preconditions (six
-revolute joints, axis 1 perpendicular to axis 2, axis 2 parallel to axis 3, and
-a spherical wrist within `tolerance.position()`) and is the only way in.
+There is no public constructor: `make` first validates `tolerances` (see
+[analytical_tolerances](#analytical_tolerances)), then the OPW preconditions
+(six revolute joints, axis 1 perpendicular to axis 2, axis 2 parallel to axis
+3, and a spherical wrist within `tolerances.verification.position()`), and is
+the only way in.
 
-`tolerance` is the FK back-check's acceptance bound, `position()` a distance in
-the chain's linear unit and `orientation()` an angle in radians. `position()`
-also bounds the spherical-wrist gate in `make`. The lateral-offset cylinder
+`verification` is the FK back-check's acceptance bound, `position()` a distance
+in the chain's linear unit and `orientation()` an angle in radians; its
+`position()` also bounds the spherical-wrist gate in `make`. `wrist_singularity`
+thresholds `|sin(theta5)|`, a dimensionless quantity, below which the wrist fold
+path is taken; widening `verification` does not move that decision. Its default,
+`default_wrist_singularity_tolerance_v` (`2.5e-8`), is pinned empirically rather
+than copied from the reference implementation's `1e-6`; see the constant's
+comment in the header. The fold threshold was formerly a separate scalar
+argument of `make`; it is now a field of the bundle and validated with the
+rest, so a NaN, zero or negative threshold is refused. `length`, `direction` and
+`shoulder_singularity` are validated but not read. The lateral-offset cylinder
 guard inside `solve` takes no tolerance: it fires exactly when the wrist
 center's radius in that plane is below `|b|`.
-`singularity_tolerance` is a separate scalar and stays one: it thresholds
-`|sin(theta5)|`, a dimensionless quantity, below which the wrist fold path is
-taken. Its default is pinned empirically rather than copied from the reference
-implementation's `1e-6`; see the constant's comment in the header.
 
-The two `default_*_tolerance` constants republish the module default's two
-fields one scalar at a time, because the Python bindings need each as a default
-argument and cannot spell the two-field type. Prefer
-`default_verification_tolerance_v` in C++.
+The three `default_*_tolerance` constants republish the bundle defaults'
+`verification` and `wrist_singularity` values one scalar at a time, because the
+Python bindings need each as a default argument and cannot spell the bundle.
+Prefer `default_tolerances()` in C++. The Python `solve_opw_6r` and
+`solve_unwrapped_opw_6r` keywords `position_tolerance`, `orientation_tolerance`
+and `singularity_tolerance` fill the same three fields, so an invalid keyword
+is reported as `AnalyticalStatus.non_finite_input` or
+`AnalyticalStatus.invalid_tolerance`.
+
+## unwrapped_solver
+
+<!-- cartan:unbuilt kind=declaration -->
+```cpp
+template <typename Inner>
+class unwrapped_solver
+{
+public:
+    explicit unwrapped_solver(Inner inner);
+};
+```
+
+A post-filter over an analytical solver: it 2*pi-unwraps every returned branch
+into the chain's declared range, tags each `in_range` or
+`joint_limits_violated`, and returns them in an `unwrapped_result`. It has no
+`make` and holds no tolerance of its own. Every inner solver it can wrap has a
+private constructor, so the inner solver was built, and its tolerances
+validated, by that solver's `make`.
 
 ## Edge Cases
 
@@ -828,9 +869,9 @@ argument and cannot spell the two-field type. Prefer
   orientation residual against `orientation()`. If all candidates fail
   verification, the solver returns
   `analytical_failure::verification_failed`.
-- **Invalid tolerances:** `pieper_6r_solver::make` and `spatial_3r_solver::make`
-  refuse a NaN or infinite tolerance as `non_finite_input` and a zero or
-  negative one as `invalid_tolerance`, before any geometry check.
+- **Invalid tolerances:** every analytical `make` refuses a NaN or infinite
+  tolerance as `non_finite_input` and a zero or negative one as
+  `invalid_tolerance`, before any geometry check.
 
 ## See also
 

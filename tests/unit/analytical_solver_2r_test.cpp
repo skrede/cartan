@@ -1,13 +1,17 @@
 #include "../support/kinematics_helpers.h"
 #include "../support/joint_limits_helpers.h"
+#include "../support/analytical_tolerance_helpers.h"
 
 #include "cartan/analytical.h"
 #include "cartan/serial_chain.h"
+
+#include "../fixtures/chain_factories.h"
 
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/matchers/catch_matchers_floating_point.hpp>
 
 #include <cmath>
+#include <limits>
 #include <vector>
 #include <cstddef>
 #include <numbers>
@@ -19,6 +23,7 @@ using Catch::Matchers::WithinRel;
 static constexpr double check_tolerance = 1e-6;
 
 using planar_2r_chain = static_chain<double, revolute_y, revolute_y>;
+using solver_2r = planar_2r_solver<planar_2r_chain>;
 
 // 2R chain: two revolute_y joints in the XZ plane.
 // Joint 0 at origin, Joint 1 at (L1, 0, 0). Home EE at (L1+L2, 0, 0).
@@ -231,41 +236,53 @@ TEST_CASE("2R solver: different link lengths")
     }
 }
 
-TEST_CASE("2R solver: the configured acceptance tolerance reaches the FK "
-          "back-check, position field first")
+TEST_CASE("2R solver: the back-check reads the position field of verification")
 {
     // The planar closed form is exact on a planar chain -- its residual is
-    // round-off -- so no geometry puts a residual between a tight configured
-    // bound and the module default. A threshold of zero needs no band: no norm
-    // is below zero. The two fields are driven to zero one at a time, because a
-    // pair of zeros would be satisfied by either field and pin neither.
-    //
-    // This solver checks position only, so the position field must decide both
-    // probes: a loose position field admits, a zero one refuses, and the
-    // orientation field never enters.
+    // round-off -- so only the smallest positive threshold sits below it. This
+    // solver checks position only, so the orientation field never enters.
+    constexpr double smallest = std::numeric_limits<double>::denorm_min();
     auto chain = make_2r_chain(1.0, 1.0);
     auto target = target_at(1.0, 0, 0.5);
-
-    auto solve_at = [&](verification_tolerance<double> acceptance)
-    {
-        auto solver = planar_2r_solver<planar_2r_chain>::make(chain, acceptance);
-        REQUIRE(solver.has_value());
-        return solver->solve(target);
-    };
-
-    auto defaulted = planar_2r_solver<planar_2r_chain>::make(chain);
-    REQUIRE(defaulted.has_value());
-    auto at_default = defaulted->solve(target);
-    REQUIRE(at_default.has_value());
-    CHECK(at_default->count == 2);
-
-    auto lax_position = solve_at(verification_tolerance<double>(1e-2, 0.0));
+    auto lax_position = solver_2r::make(chain, testing::verified_to<solver_2r>(verification_tolerance<double>(1e-2, smallest)))->solve(target);
     REQUIRE(lax_position.has_value());
     CHECK(lax_position->count == 2);
+    auto tight_position = solver_2r::make(chain, testing::verified_to<solver_2r>(verification_tolerance<double>(smallest, 1e-2)))->solve(target);
+    REQUIRE_FALSE(tight_position.has_value());
+    CHECK(tight_position.error().reason == analytical_failure::verification_failed);
+}
 
-    auto zero_position = solve_at(verification_tolerance<double>(0.0, 1e-2));
-    REQUIRE_FALSE(zero_position.has_value());
-    CHECK(zero_position.error().reason == analytical_failure::verification_failed);
+// A NaN threshold makes every gate comparison false, which reads as inside
+// tolerance: unchecked, a target 0.7 off the mechanism plane is solved for its
+// in-plane shadow and certified.
+TEST_CASE("2R solver: make() refuses a non-finite tolerance as such and a zero or "
+          "negative one as invalid, before any geometry check")
+{
+    testing::check_tolerance_validation<planar_2r_solver<kinematic_chain<double, 3>>>(fixtures::make_3r_planar_chain<double>());
+    testing::check_tolerance_validation<planar_2r_solver<kinematic_chain<float, 3>>>(fixtures::make_3r_planar_chain<float>());
+
+    constexpr double nan = std::numeric_limits<double>::quiet_NaN();
+    CHECK(testing::refusal<solver_2r>(make_2r_chain(1.0, 1.0), testing::verified_to<solver_2r>(verification_tolerance<double>(nan, nan)))
+        == analytical_failure::non_finite_input);
+}
+
+TEST_CASE("2R solver: the reach gates read the length field, which defaults to the "
+          "back-check's position")
+{
+    CHECK(solver_2r::default_tolerances().length.value() == 1e-6);
+    CHECK(planar_2r_solver<kinematic_chain<float, 2>>::default_tolerances().length.value() == 1e-4f);
+    auto chain = make_2r_chain(1.0, 1.0);
+    auto beyond = target_at(2.0 + 1e-4, 0, 0);
+    auto widened = solver_2r::make(chain, testing::verified_to<solver_2r>(verification_tolerance<double>(3e-3, 3e-3)))->solve(beyond);
+    REQUIRE_FALSE(widened.has_value());
+    CHECK(widened.error().reason == analytical_failure::unreachable);
+
+    // Past a widened reach gate the default back-check refuses the candidate.
+    auto length = solver_2r::default_tolerances();
+    length.length = length_tolerance<double>(3e-3);
+    auto admitted = solver_2r::make(chain, length)->solve(beyond);
+    REQUIRE_FALSE(admitted.has_value());
+    CHECK(admitted.error().reason == analytical_failure::verification_failed);
 }
 
 // The assertion is on the reason and not on the success flag. Equal links

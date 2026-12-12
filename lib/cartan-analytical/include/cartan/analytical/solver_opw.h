@@ -3,6 +3,7 @@
 
 #include "cartan/analytical/analytical_types.h"
 #include "cartan/analytical/analytical_solver.h"
+#include "cartan/analytical/analytical_tolerances.h"
 #include "cartan/analytical/detail/clamped_trig.h"
 #include "cartan/analytical/detail/fk_verification.h"
 #include "cartan/analytical/detail/wrist_center.h"
@@ -272,45 +273,41 @@ public:
     static constexpr int joints = 6;
     static constexpr int max_solutions = 8;
 
-    /// The module default's two fields, republished one scalar at a time
-    /// because the Python bindings need each as a default argument and cannot
-    /// spell the two-field type. Prefer `default_verification_tolerance_v` in
-    /// C++; these exist for the binding layer.
+    /// The bundle defaults' scalars, republished one at a time because the
+    /// Python bindings need each as a default argument and cannot spell the
+    /// bundle. Prefer `default_tolerances()` in C++; these exist for the
+    /// binding layer.
     static constexpr scalar_type default_position_tolerance
         = default_verification_tolerance_v<scalar_type>.position();
     static constexpr scalar_type default_orientation_tolerance
         = default_verification_tolerance_v<scalar_type>.orientation();
+    static constexpr scalar_type default_singularity_tolerance
+        = default_wrist_singularity_tolerance_v<scalar_type>.value();
 
-    /// Threshold on |sin(theta5)| below which the wrist is treated as singular
-    /// and the fold path (pin theta4 = 0, recover theta6 by projection) is
-    /// taken. Pinned empirically, not copied from the reference implementation's
-    /// hardcoded 1e-6. The near-singular wrist is a competition between two
-    /// finite-precision failure modes: the naive theta4/theta6 atan2 decomposition
-    /// amplifies rounding as ~eps/|sin(theta5)| (its worst-case FK error grows as
-    /// the locus is approached), while pinning theta4 = 0 injects an O(|sin(theta5)|)
-    /// residual because that pin is exact only at |sin(theta5)| = 0. A worst-case
-    /// FK-error sweep of the two paths against a fixed spherical-wrist arm, over
-    /// many shoulder/elbow configurations, locates their crossover in the band
-    /// |sin(theta5)| ~= 2.2e-8 .. 3.1e-8: above it the naive decomposition wins,
-    /// below it the fold wins. This default sits inside that measured band. The
-    /// reference's 1e-6 folds a whole decade where the naive path is in fact more
-    /// accurate, driving near-singular solutions to the solve tolerance edge; the
-    /// swept value instead caps worst-case near-singular FK error two orders of
-    /// magnitude lower.
-    static constexpr scalar_type default_singularity_tolerance = scalar_type(2.5e-8);
+    /// Only verification and wrist_singularity are read; the other fields are
+    /// validated with the rest of the bundle and otherwise unused.
+    static constexpr analytical_tolerances<scalar_type> default_tolerances()
+    {
+        constexpr scalar_type position = default_verification_tolerance_v<scalar_type>.position();
+        return analytical_tolerances<scalar_type>{
+            .verification = default_verification_tolerance_v<scalar_type>,
+            .length = length_tolerance<scalar_type>(position),
+            .direction = default_direction_tolerance_v<scalar_type>,
+            .shoulder_singularity = length_tolerance<scalar_type>(position),
+            .wrist_singularity = default_wrist_singularity_tolerance_v<scalar_type>};
+    }
 
     /// Construction-time geometry validation. Returns a ready solver only when
     /// the chain has OPW geometry; otherwise fails loudly with
     /// `degenerate_geometry` rather than deferring to a misleading per-pose
-    /// `unreachable`. Validated:
+    /// `unreachable`. The tolerances are validated first, then:
     ///   1. exactly 6 revolute joints;
     ///   2. ortho basis: axis 1 is perpendicular to axis 2
     ///      (|omega0 . omega1| < sqrt_epsilon);
     ///   3. parallel basis: axis 2 is parallel to axis 3
     ///      (|omega1 . omega2| > 1 - sqrt_epsilon);
     ///   4. spherical wrist: axes 4, 5, 6 meet at a common center within the
-    ///      acceptance tolerance's position field
-    ///      (detail::find_wrist_intersection).
+    ///      verification position (detail::find_wrist_intersection).
     ///
     /// The lateral shoulder offset (a1 != 0) is accepted -- this is precisely
     /// the geometry Pieper's shoulder-intersection gate rejects. Any
@@ -320,10 +317,10 @@ public:
     static cartan::expected<opw_6r_solver, analytical_error<scalar_type>>
     make(const Chain& chain,
          const opw_parameters<scalar_type>& params,
-         verification_tolerance<scalar_type> tolerance
-             = default_verification_tolerance_v<scalar_type>,
-         scalar_type singularity_tolerance = default_singularity_tolerance)
+         analytical_tolerances<scalar_type> tolerances = default_tolerances())
     {
+        if (std::optional<analytical_failure> failure = detail::tolerance_failure(tolerances))
+            return cartan::unexpected(analytical_error<scalar_type>{*failure, std::nullopt});
         if (chain.num_joints() != 6)
         {
             return cartan::unexpected(analytical_error<scalar_type>{
@@ -360,15 +357,14 @@ public:
 
         // Spherical wrist at the acceptance tolerance.
         auto wrist = detail::find_wrist_intersection(
-            chain.axis(3), chain.axis(4), chain.axis(5), tolerance.position());
+            chain.axis(3), chain.axis(4), chain.axis(5), tolerances.verification.position());
         if (!wrist)
         {
             return cartan::unexpected(analytical_error<scalar_type>{
                 analytical_failure::degenerate_geometry, std::nullopt});
         }
 
-        return opw_6r_solver(
-            chain, params, tolerance, singularity_tolerance);
+        return opw_6r_solver(chain, params, tolerances);
     }
 
     cartan::expected<
@@ -541,7 +537,7 @@ public:
                 std::clamp(Scalar(1) - m * m, Scalar(0), Scalar(1)));
             theta5_base[u] = std::atan2(sin5, m);
 
-            if (sin5 < m_singularity_tolerance)
+            if (sin5 < m_tolerances.wrist_singularity.value())
             {
                 // Wrist singularity: joint 5 straight. theta4 and theta6 are
                 // individually indeterminate; pin theta4 = 0 and recover
@@ -624,7 +620,7 @@ public:
             if constexpr (std::is_same_v<Verification, opw_verified>)
             {
                 if (detail::verify_analytical_solution(
-                        m_chain, q_user, target, true, m_tolerance))
+                        m_chain, q_user, target, true, m_tolerances.verification))
                 {
                     const Eigen::Vector<Scalar, 6> q_wrapped = wrap_config(q_user);
                     if (is_duplicate_config(result, q_wrapped))
@@ -670,12 +666,10 @@ private:
     opw_6r_solver(
         const Chain& chain,
         const opw_parameters<scalar_type>& params,
-        verification_tolerance<scalar_type> tolerance,
-        scalar_type singularity_tolerance)
+        const analytical_tolerances<scalar_type>& tolerances)
         : m_chain(chain)
         , m_params(params)
-        , m_tolerance(tolerance)
-        , m_singularity_tolerance(singularity_tolerance)
+        , m_tolerances(tolerances)
     {
         if (chain.num_joints() != 6)
         {
@@ -739,8 +733,7 @@ private:
     opw_parameters<scalar_type> m_params;
     std::array<vector3<Scalar>, 6> m_omega;
     std::array<vector3<Scalar>, 6> m_q;
-    verification_tolerance<Scalar> m_tolerance;
-    Scalar m_singularity_tolerance{default_singularity_tolerance};
+    analytical_tolerances<Scalar> m_tolerances;
     bool m_valid{false};
 };
 

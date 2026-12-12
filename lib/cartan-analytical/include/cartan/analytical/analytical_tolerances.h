@@ -28,6 +28,17 @@ struct analytical_tolerances
     direction_tolerance<Scalar> wrist_singularity;
 };
 
+/// Pinned empirically, not copied from the ortho-parallel reference
+/// implementation's hardcoded 1e-6. Near the wrist-singular locus the naive
+/// theta4/theta6 atan2 decomposition amplifies rounding as ~eps/|sin(theta5)|,
+/// while pinning theta4 = 0 injects an O(|sin(theta5)|) residual because that
+/// pin is exact only at |sin(theta5)| = 0. A worst-case FK-error sweep of the two
+/// paths against a fixed spherical-wrist arm, over many shoulder/elbow
+/// configurations, locates their crossover in the band |sin(theta5)| ~= 2.2e-8 ..
+/// 3.1e-8: above it the naive decomposition wins, below it the fold wins. This
+/// default sits inside that band. The reference's 1e-6 folds a whole decade where
+/// the naive path is more accurate; the swept value caps worst-case near-singular
+/// FK error two orders of magnitude lower.
 template <typename Scalar>
 inline constexpr direction_tolerance<Scalar> default_wrist_singularity_tolerance_v{
     Scalar(2.5e-8)};

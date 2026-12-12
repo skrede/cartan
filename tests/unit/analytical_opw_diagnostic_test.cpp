@@ -1,4 +1,5 @@
 #include "../support/kinematics_helpers.h"
+#include "../support/analytical_tolerance_helpers.h"
 
 #include "cartan/analytical.h"
 #include "cartan/serial_chain.h"
@@ -9,6 +10,7 @@
 #include <catch2/matchers/catch_matchers_floating_point.hpp>
 
 #include <cmath>
+#include <limits>
 
 using namespace cartan;
 using Catch::Matchers::WithinRel;
@@ -115,10 +117,11 @@ TEST_CASE("OPW: the cylinder guard fires exactly where the radius is clamped")
     // as wide as the caller makes it -- here 0.05 against an offset of 0.2.
     auto chain = fixtures::make_offset_plane_opw_chain<double>();
     auto params = fixtures::offset_plane_opw_parameters<double>();
-    // A zero orientation field so no branch back-checks and the error channel
-    // is reached whatever the widened position field would otherwise admit.
-    auto solver = opw_6r_solver<decltype(chain)>::make(
-        chain, params, verification_tolerance<double>(0.05, 0.0));
+    // The smallest positive orientation field, so no branch back-checks and the
+    // error channel is reached whatever the widened position field would
+    // otherwise admit.
+    auto solver = opw_6r_solver<decltype(chain)>::make(chain, params,
+        testing::verified_to<opw_6r_solver<decltype(chain)>>(verification_tolerance<double>(0.05, std::numeric_limits<double>::denorm_min())));
     REQUIRE(solver.has_value());
 
     const double radius = 0.17;

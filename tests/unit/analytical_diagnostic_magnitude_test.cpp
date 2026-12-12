@@ -1,4 +1,5 @@
 #include "../support/joint_limits_helpers.h"
+#include "../support/analytical_tolerance_helpers.h"
 
 #include "cartan/analytical.h"
 #include "cartan/serial_chain.h"
@@ -19,6 +20,7 @@ namespace
 using dyn_chain = kinematic_chain<double, dynamic>;
 using axis_list = std::vector<screw_axis<double>>;
 constexpr double nan_v = std::numeric_limits<double>::quiet_NaN();
+constexpr double smallest = std::numeric_limits<double>::denorm_min();
 
 screw_axis<double> rev(const Eigen::Vector3d& omega, const Eigen::Vector3d& point)
 {
@@ -86,9 +88,9 @@ TEST_CASE("analytical diagnostics: a 2R failure that evaluated no inequality car
         chain_of({rev(y, {0, 0, 1}), screw_axis<double>::prismatic({0, 0, 1})}, {1, 0, 1})));
     absent("2R factory: zero-length link", planar_2r_solver<dyn_chain>::make(
         chain_of({rev(y, {0, 0, 0}), rev(y, {0, 0, 0})}, {1, 0, 0})));
-    // A zero acceptance length rejects every candidate, evaluating no inequality.
-    absent("2R solve: verification failed", planar_2r_solver<dyn_chain>::make(
-        two, verification_tolerance<double>(0.0, 0.0))->solve(at(1, 0, 0)));
+    // The smallest positive acceptance length rejects every candidate, evaluating no inequality.
+    absent("2R solve: verification failed", planar_2r_solver<dyn_chain>::make(two,
+        testing::verified_to<planar_2r_solver<dyn_chain>>(verification_tolerance<double>(smallest, 1.0)))->solve(at(1, 0, 0)));
 
     deficit("2R solve: beyond the outer reach",
         planar_2r_solver<dyn_chain>::make(two)->solve(at(5, 0, 0)));
@@ -107,10 +109,8 @@ TEST_CASE("analytical diagnostics: a 3R failure that evaluated no inequality car
     absent("3R factory: home end-effector on the third axis",
         spatial_3r_solver<dyn_chain>::make(chain_of(zyy, {0.4, 0, 0})));
     // The smallest positive acceptance length rejects every candidate, evaluating no inequality.
-    auto tight = spatial_3r_solver<dyn_chain>::default_tolerances();
-    tight.verification = verification_tolerance<double>(std::numeric_limits<double>::denorm_min(), 1.0);
-    absent("3R solve: verification failed", spatial_3r_solver<dyn_chain>::make(
-        chain_of(zyy, {0.7, 0, 0}), tight)->solve(at(0.3, 0.4, 0.2)));
+    absent("3R solve: verification failed", spatial_3r_solver<dyn_chain>::make(chain_of(zyy, {0.7, 0, 0}),
+        testing::verified_to<spatial_3r_solver<dyn_chain>>(verification_tolerance<double>(smallest, 1.0)))->solve(at(0.3, 0.4, 0.2)));
     // On a nonfinite input the length the caller would attach is itself a NaN.
     absent("3R solve: subproblem reports a nonfinite input",
         spatial_3r_solver<dyn_chain>::make(chain_of(zyy, {0.7, 0, 0}))->solve(at(nan_v, 0, 0)));

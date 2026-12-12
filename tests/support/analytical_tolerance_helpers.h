@@ -40,12 +40,15 @@ std::array<analytical_tolerances<typename Solver::scalar_type>, 6> with_each_fie
     return bundles;
 }
 
-template <typename Solver>
+/// The leading arguments are the ones a factory takes between the chain and the
+/// tolerances, such as the ortho-parallel solver's parameter set.
+template <typename Solver, typename... Leading>
 std::optional<analytical_failure> refusal(
     const typename Solver::chain_type& chain,
-    const analytical_tolerances<typename Solver::scalar_type>& tolerances)
+    const analytical_tolerances<typename Solver::scalar_type>& tolerances,
+    const Leading&... leading)
 {
-    auto solver = Solver::make(chain, tolerances);
+    auto solver = Solver::make(chain, leading..., tolerances);
     if (solver)
         return std::nullopt;
     return solver.error().reason;
@@ -53,24 +56,24 @@ std::optional<analytical_failure> refusal(
 
 /// A chain the factory's geometry gates refuse shows the tolerance check runs
 /// first: every report below would otherwise be degenerate_geometry.
-template <typename Solver>
-void check_tolerance_validation(const typename Solver::chain_type& rejected_chain)
+template <typename Solver, typename... Leading>
+void check_tolerance_validation(const typename Solver::chain_type& rejected_chain, const Leading&... leading)
 {
     using Scalar = typename Solver::scalar_type;
     using limits = std::numeric_limits<Scalar>;
-    REQUIRE(refusal<Solver>(rejected_chain, Solver::default_tolerances())
+    REQUIRE(refusal<Solver>(rejected_chain, Solver::default_tolerances(), leading...)
         == analytical_failure::degenerate_geometry);
 
     for (Scalar value : {limits::quiet_NaN(), limits::infinity(), -limits::infinity()})
         for (const auto& bundle : with_each_field<Solver>(value))
-            CHECK(refusal<Solver>(rejected_chain, bundle) == analytical_failure::non_finite_input);
+            CHECK(refusal<Solver>(rejected_chain, bundle, leading...) == analytical_failure::non_finite_input);
     for (Scalar value : {Scalar(0), Scalar(-1e-6)})
         for (const auto& bundle : with_each_field<Solver>(value))
-            CHECK(refusal<Solver>(rejected_chain, bundle) == analytical_failure::invalid_tolerance);
+            CHECK(refusal<Solver>(rejected_chain, bundle, leading...) == analytical_failure::invalid_tolerance);
 
     auto mixed = with_each_field<Solver>(limits::quiet_NaN())[0];
     mixed.length = length_tolerance<Scalar>(Scalar(-1));
-    CHECK(refusal<Solver>(rejected_chain, mixed) == analytical_failure::non_finite_input);
+    CHECK(refusal<Solver>(rejected_chain, mixed, leading...) == analytical_failure::non_finite_input);
 }
 
 }

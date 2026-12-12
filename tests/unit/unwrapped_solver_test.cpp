@@ -1,5 +1,6 @@
 #include "../support/kinematics_helpers.h"
 #include "../support/joint_limits_helpers.h"
+#include "../support/analytical_tolerance_helpers.h"
 
 #include "cartan/analytical.h"
 #include "cartan/serial_chain.h"
@@ -11,6 +12,7 @@
 #include <array>
 #include <cmath>
 #include <numbers>
+#include <type_traits>
 
 using namespace cartan;
 
@@ -206,8 +208,8 @@ TEST_CASE("unwrapped_solver: composes over the OPW solver with identical wrapper
 {
     auto chain = fixtures::make_kr6_r900_opw_chain<double>();
     auto params = fixtures::kr6_r900_opw_parameters<double>();
-    auto inner = opw_6r_solver<decltype(chain)>::make(
-        chain, params, verification_tolerance<double>(check_tolerance, check_tolerance));
+    auto inner = opw_6r_solver<decltype(chain)>::make(chain, params,
+        testing::verified_to<opw_6r_solver<decltype(chain)>>(verification_tolerance<double>(check_tolerance, check_tolerance)));
     REQUIRE(inner.has_value());
 
     unwrapped_solver wrapper(*inner);
@@ -240,4 +242,16 @@ TEST_CASE("unwrapped_solver: composes over the OPW solver with identical wrapper
     REQUIRE_FALSE(raw_far.has_value());
     REQUIRE_FALSE(wrapped_far.has_value());
     CHECK(wrapped_far.error().reason == raw_far.error().reason);
+}
+
+// The wrapper holds no tolerance of its own; its inner solver's make() validated one.
+TEST_CASE("unwrapped_solver: an inner solver is constructible only through its factory")
+{
+    using kr6 = decltype(fixtures::make_kr6_r900_opw_chain<double>());
+    using zyz = static_chain<double, revolute_z, revolute_y, revolute_z>;
+    using bundle = const analytical_tolerances<double>&;
+    static_assert(!std::is_constructible_v<pieper_6r_solver<kr6>, const kr6&, bundle, const vector3<double>&>);
+    static_assert(!std::is_constructible_v<opw_6r_solver<kr6>, const kr6&, const opw_parameters<double>&, bundle>);
+    static_assert(!std::is_constructible_v<spatial_3r_solver<zyz>, const zyz&, bundle>);
+    static_assert(!std::is_constructible_v<planar_2r_solver<kinematic_chain<double, 2>>, const kinematic_chain<double, 2>&, bundle>);
 }

@@ -31,6 +31,7 @@
 // every figure, so the table is documentation rather than the source of truth.
 
 #include "../support/kinematics_helpers.h"
+#include "../support/analytical_tolerance_helpers.h"
 
 #include "../fixtures/opw_chains.h"
 #include "../fixtures/chain_factories.h"
@@ -98,16 +99,14 @@ sweep_result report(const char* label, sweep_result swept)
     return swept;
 }
 
-/// The tolerance defaults to the module constant, which is the argument make()
-/// itself defaults to, so an unargumented call sweeps the shipping behavior.
+/// The back-check defaults to the module constant, which is the field make()'s
+/// default bundle carries, so an unargumented call sweeps the shipping behavior.
 template <typename Scalar, typename Verification = spp::opw_verified>
-sweep_result opw_sweep(const char* label,
-    spp::verification_tolerance<Scalar> tolerance
-        = spp::default_verification_tolerance_v<Scalar>)
+sweep_result opw_sweep(const char* label, spp::verification_tolerance<Scalar> tolerance = spp::default_verification_tolerance_v<Scalar>)
 {
     auto chain = spp::fixtures::make_kr6_r900_opw_chain<Scalar>();
-    auto solver = spp::opw_6r_solver<decltype(chain), Verification>::make(
-        chain, spp::fixtures::kr6_r900_opw_parameters<Scalar>(), tolerance);
+    using solver_type = spp::opw_6r_solver<decltype(chain), Verification>;
+    auto solver = solver_type::make(chain, spp::fixtures::kr6_r900_opw_parameters<Scalar>(), spp::testing::verified_to<solver_type>(tolerance));
     REQUIRE(solver.has_value());
     return report(label, run_sweep<Scalar>(chain, *solver, 0xC0FFEEull));
 }
