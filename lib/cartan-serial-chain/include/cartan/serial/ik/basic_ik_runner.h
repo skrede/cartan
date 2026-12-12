@@ -258,10 +258,8 @@ private:
     ///
     /// min_units_per_step contract: a step that returns ik_status::running must
     /// bill at least one work unit. A `{running, units=0}` return signals a
-    /// solver that cannot make forward progress (e.g. the inner policy
-    /// converged at the entry q with no work and was restarted there under a
-    /// non-speed objective), and is terminated on the same rule as an exhausted
-    /// budget.
+    /// solver that cannot make forward progress, and is terminated on the same
+    /// rule as an exhausted budget.
     step_result<scalar_type> charge_and_step(int requested)
     {
         if (m_status != ik_status::running)
@@ -495,9 +493,9 @@ private:
     }
 
     /// A continuation under a non-speed objective needs a start the policy has
-    /// not already converged at: re-seeding it at the candidate it just returned
-    /// converges again for zero work, which the budget guard reads as a spent
-    /// solve, so a single start would be reported as a multistart.
+    /// not already converged at: re-seeded at the candidate it just returned, the
+    /// policy converges again on its first pass, and the continuation would spend
+    /// the rest of the budget one unit at a time finding that candidate again.
     position_type restart_seed()
     {
         return halton_seed_generator<chain_type>{m_chain->get(), m_reference_q}(m_restart_index++);

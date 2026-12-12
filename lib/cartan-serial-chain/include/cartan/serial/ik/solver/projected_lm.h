@@ -29,11 +29,11 @@
 #include "cartan/serial/ik/policy/error_weight.h"
 #include "cartan/serial/ik/concepts/solve_concept.h"
 #include "cartan/serial/ik/detail/convergence.h"
+#include "cartan/serial/ik/detail/position_bounds.h"
 #include "cartan/serial/ik/detail/stall_detection.h"
 #include "cartan/serial/ik/detail/setup_validation.h"
 #include "cartan/serial/ik/detail/entry_convergence.h"
 #include "cartan/serial/ik/detail/limit_enforcement.h"
-#include "cartan/serial/ik/detail/criteria_validation.h"
 #include "cartan/serial/ik/solver/detail/halton_seed_generator.h"
 
 #include "cartan/lie/se3.h"
@@ -46,6 +46,7 @@
 
 #include <cmath>
 #include <array>
+#include <tuple>
 #include <vector>
 #include <limits>
 #include <optional>
@@ -171,27 +172,15 @@ public:
         // count recorded here is the other half, re-checked against the chain
         // step() is handed. Latching a failure into the status member is how a
         // void setup() reports.
-        if (auto held = cartan::detail::validate_solve_inputs(chain, target, q0); !held)
-        {
-            m_status = held.error();
-            return;
-        }
-        if (auto refused = tolerance_refusal(criteria); refused)
+        auto refused = cartan::detail::setup_refusal(chain, target, q0, criteria, {m_options.initial_lambda_factor,
+            m_options.stall_threshold, m_options.divergence_factor, m_options.trust_region_radius});
+        if (refused)
         {
             m_status = *refused;
             return;
         }
-
         m_setup_joints = chain.num_joints();
-
-        m_seed_reference = q0;
-        m_restart_count = 0;
-        m_total_iterations = 0;
-        m_best_error = std::numeric_limits<scalar_type>::max();
-        m_best_feasible = false;
-        m_best_valid = false;
-        m_aborted = false;
-
+        reset_restarts(q0);
         initialize_attempt(chain, target, q0, criteria, weight);
         m_entry_seed = m_q != q0 ? std::optional<position_type>(q0) : std::nullopt;
     }
@@ -274,30 +263,25 @@ public:
     ik_status status() const { return m_status; }
 
 private:
-    std::optional<ik_status> tolerance_refusal(const convergence_criteria<scalar_type>& criteria) const
+    void reset_restarts(const position_type& q0)
     {
-        if (auto refused = cartan::detail::criteria_status(criteria); refused)
-        {
-            return refused;
-        }
-        return cartan::detail::tolerance_status<scalar_type>({m_options.initial_lambda_factor, m_options.stall_threshold,
-            m_options.divergence_factor, m_options.trust_region_radius});
+        m_seed_reference = q0;
+        m_restart_count = 0;
+        m_total_iterations = 0;
+        m_best_error = std::numeric_limits<scalar_type>::max();
+        m_best_feasible = false;
+        m_best_valid = false;
+        m_aborted = false;
     }
 
-    // Held only when clamping moved the seed, which can hide a target it already meets.
     std::optional<ik_status> entry_status(const Chain& chain, int N)
     {
-        if (!m_entry_seed || N <= 0 || m_status != ik_status::running)
+        if (N <= 0 || m_status != ik_status::running)
         {
             return std::nullopt;
         }
-        auto entry = cartan::detail::converged_at_entry(chain, m_target, *m_entry_seed, m_criteria, m_error_norm);
-        if (entry)
-        {
-            m_q = *m_entry_seed;
-            m_status = *entry;
-        }
-        m_entry_seed.reset();
+        auto entry = cartan::detail::converged_at_entry(chain, m_target, m_criteria, m_entry_seed, m_q, m_error_norm);
+        m_status = entry.value_or(m_status);
         return entry;
     }
 
@@ -333,7 +317,6 @@ private:
         const error_weight<scalar_type>& weight)
     {
         m_target = target;
-        m_q = q0;
         m_criteria = criteria;
         m_weight = weight;
         m_iterations = 0;
@@ -341,40 +324,28 @@ private:
         m_nu = scalar_type(2);
         m_delta = m_options.trust_region_radius;
         m_error_history.clear();
-
-        int n = chain.num_joints();
-        if constexpr (joints == dynamic)
-        {
-            m_q_min.resize(n);
-            m_q_max.resize(n);
-        }
-        for (int i = 0; i < n; ++i)
-        {
-            m_q_min(i) = chain.limits()[static_cast<std::size_t>(i)].position_min();
-            m_q_max(i) = chain.limits()[static_cast<std::size_t>(i)].position_max();
-        }
-
-        m_q = m_q.cwiseMax(m_q_min).cwiseMin(m_q_max);
+        std::tie(m_q_min, m_q_max) = cartan::detail::position_bounds(chain);
+        m_q = q0.cwiseMax(m_q_min).cwiseMin(m_q_max);
 
         auto fk = forward_kinematics_unchecked(chain, m_q);
         m_V_b = (fk.end_effector.inverse() * m_target).log();
         m_error_norm = m_V_b.norm();
         m_weighted_error_norm = m_weight.apply(m_V_b).norm();
         m_initial_error = m_weighted_error_norm;
+        m_lambda = initial_lambda(body_jacobian_unchecked(chain, fk));
+    }
 
-        auto J_b = body_jacobian_unchecked(chain, fk);
+    scalar_type initial_lambda(const jacobian_matrix<scalar_type, joints>& J_b) const
+    {
         auto J_w = weighted_jacobian(J_b);
         auto JtJ = (J_w.transpose() * J_w).eval();
         scalar_type max_diag{0};
-        for (int i = 0; i < n; ++i)
+        for (int i = 0; i < static_cast<int>(JtJ.rows()); ++i)
         {
             max_diag = std::max(max_diag, JtJ(i, i));
         }
-        m_lambda = m_options.initial_lambda_factor * max_diag;
-        if (m_lambda < std::numeric_limits<scalar_type>::epsilon())
-        {
-            m_lambda = scalar_type(1e-4);
-        }
+        scalar_type lambda = m_options.initial_lambda_factor * max_diag;
+        return lambda < std::numeric_limits<scalar_type>::epsilon() ? scalar_type(1e-4) : lambda;
     }
 
     ik_status perform_lm_iteration(const Chain& chain)

@@ -4,11 +4,16 @@
 /// The precondition every solver's setup() establishes once, so its iteration
 /// loop can call the unchecked kinematics entry points.
 
+#include "cartan/serial/ik/detail/criteria_validation.h"
+
 #include "cartan/serial/ik/ik_status.h"
 
 #include "cartan/lie/se3.h"
 
 #include "cartan/expected.h"
+
+#include <optional>
+#include <initializer_list>
 
 namespace cartan::detail
 {
@@ -37,6 +42,27 @@ cartan::expected<void, ik_status> validate_solve_inputs(
         return cartan::unexpected(ik_status::non_finite_input);
     }
     return {};
+}
+
+/// The status a setup latches, in the order a caller can act on it: a malformed
+/// input, then a malformed convergence criterion, then a malformed policy option.
+template <typename Chain, typename Scalar, typename Policy, typename Vector>
+std::optional<ik_status> setup_refusal(
+    const Chain& chain,
+    const se3<Scalar, Policy>& target,
+    const Vector& q0,
+    const convergence_criteria<Scalar>& criteria,
+    std::initializer_list<Scalar> option_tolerances)
+{
+    if (auto held = validate_solve_inputs(chain, target, q0); !held)
+    {
+        return held.error();
+    }
+    if (auto refused = criteria_status(criteria); refused)
+    {
+        return refused;
+    }
+    return tolerance_status<Scalar>(option_tolerances);
 }
 
 /// The chain is a parameter of every solve policy's step(), not the object
