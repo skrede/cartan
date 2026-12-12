@@ -9,7 +9,7 @@ namespace cartan
 enum class singularity_failure
 {
     zero_spectrum,          ///< The largest singular value is not positive -- an entirely zero Jacobian -- so no ratio against it is defined.
-    invalid_configuration,  ///< The configuration produced no Jacobian: a joint vector of the wrong length, or one carrying a non-finite component.
+    invalid_configuration,  ///< The configuration produced no Jacobian: a joint vector of the wrong shape or length, or one carrying a non-finite component.
     invalid_length          ///< The characteristic length is not a positive finite value, so it cannot divide the Jacobian's linear rows.
 };
 

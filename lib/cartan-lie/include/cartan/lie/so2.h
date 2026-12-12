@@ -2,13 +2,13 @@
 #define HPP_GUARD_CARTAN_LIE_SO2_H
 
 #include "cartan/types.h"
+#include "cartan/detail/compat.h"
 #include "cartan/detail/epsilon.h"
 
 #include "cartan/lie/policy.h"
 #include "cartan/lie/lie_failure.h"
 
 #include <cmath>
-#include <cassert>
 #include "cartan/expected.h"
 
 namespace cartan
@@ -29,7 +29,8 @@ public:
     {
     }
 
-    /// Construct from cos/sin pair. Strict policy normalizes to unit circle.
+    /// Construct from cos/sin pair. Strict policy normalizes to the unit circle
+    /// and stops the process on a pair whose norm is NaN or within epsilon of zero.
     so2(Scalar cos_val, Scalar sin_val)
         : m_cos(cos_val)
         , m_sin(sin_val)
@@ -37,9 +38,14 @@ public:
         if constexpr (Policy::normalize_on_construct)
         {
             Scalar n = std::hypot(m_cos, m_sin);
+            // Negated so a NaN norm is refused too, and a stop rather than an
+            // assert so the refusal does not depend on NDEBUG.
             if constexpr (Policy::assert_valid)
             {
-                assert(n > detail::epsilon_v<Scalar>);
+                if (!(n > detail::epsilon_v<Scalar>))
+                {
+                    detail::fail_stop();
+                }
             }
             m_cos /= n;
             m_sin /= n;

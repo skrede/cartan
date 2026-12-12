@@ -10,7 +10,7 @@ namespace cartan
 /// no knowledge of.
 enum class chain_failure
 {
-    dimension_mismatch,           ///< Joint-vector or fk_result length differs from the chain's joint count.
+    dimension_mismatch,           ///< A joint vector is not a vector of the chain's joint count, or an fk_result's length differs from it.
     tag_axis_contradiction,       ///< A stored screw axis is not the +/-e_k named by its compile-time joint tag.
     reversed_position_bounds,     ///< Position bounds are not an interval: reversed, or both the same infinity.
     negative_velocity_limit,      ///< A joint velocity bound is negative.

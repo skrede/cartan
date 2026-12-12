@@ -26,15 +26,16 @@ guarded(const cartan::expected<void, chain_failure>& held, Kernel&& kernel)
     return kernel();
 }
 
-/// Length first, then finiteness on the raw input, before any arithmetic can
-/// touch it: an infinity multiplied by a zero becomes a NaN, so a guard placed
-/// after the accumulation sees a NaN where it expected an infinity and lets it
-/// through.
+/// Shape and length first, then finiteness on the raw input, before any
+/// arithmetic can touch it: an infinity multiplied by a zero becomes a NaN, so a
+/// guard placed after the accumulation sees a NaN where it expected an infinity
+/// and lets it through. A row vector of the right length is accepted; a matrix
+/// is refused even when its component count equals the joint count.
 template <typename Chain, typename Vector>
 cartan::expected<void, chain_failure>
 check_joint_vector(const Chain& chain, const Vector& values)
 {
-    if (values.size() != chain.num_joints())
+    if ((values.rows() != 1 && values.cols() != 1) || values.size() != chain.num_joints())
     {
         return cartan::unexpected(chain_failure::dimension_mismatch);
     }

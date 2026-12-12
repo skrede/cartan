@@ -125,6 +125,30 @@ add_test(NAME lm_matching_chain_is_clean
 set_tests_properties(lm_chain_swap_stops lm_matching_chain_is_clean
     PROPERTIES TIMEOUT 30)
 
+# so2's refusal of a zero (cos, sin) pair must stop the process identically
+# whether or not assertions are compiled in, so the probe is built both ways.
+add_executable(so2_zero_norm_probe so2_zero_norm_probe.cpp)
+add_executable(so2_zero_norm_probe_ndebug so2_zero_norm_probe.cpp)
+target_compile_definitions(so2_zero_norm_probe_ndebug PRIVATE NDEBUG _GLIBCXX_NO_ASSERTIONS)
+foreach (probe IN ITEMS so2_zero_norm_probe so2_zero_norm_probe_ndebug)
+    target_link_libraries(${probe} PRIVATE cartan::cartan)
+    string(REPLACE "so2_zero_norm_probe" "" infix "${probe}")
+    foreach (scalar IN ITEMS double float)
+        foreach (expectation IN ITEMS "zero_norm_stops;zero;stop" "unit_norm_is_clean;unit;clean")
+            list(GET expectation 0 case)
+            list(GET expectation 1 mode)
+            list(GET expectation 2 expect)
+            add_test(NAME so2_${case}${infix}_${scalar}
+                COMMAND "${CMAKE_COMMAND}"
+                    "-DPROBE=$<TARGET_FILE:${probe}>"
+                    "-DPROBE_ARGS=${mode};${scalar}"
+                    -DEXPECT=${expect}
+                    -P "${CMAKE_CURRENT_SOURCE_DIR}/expect_stop.cmake")
+            set_tests_properties(so2_${case}${infix}_${scalar} PROPERTIES TIMEOUT 30)
+        endforeach ()
+    endforeach ()
+endforeach ()
+
 # Capability probes rather than a search of CMAKE_CXX_FLAGS: a flag can arrive
 # through CMAKE_CXX_FLAGS_<CONFIG>, a toolchain file, add_compile_options() or a
 # different spelling of the sanitizer list, and a substring test that misses it
@@ -177,6 +201,16 @@ foreach (differential IN ITEMS velocity_unchecked_differential_test
     set_property(DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}" APPEND
         PROPERTY cartan_boundary_differential "${differential}")
 endforeach ()
+
+# With Eigen's assertions compiled in, a matrix-shaped joint vector aborts inside
+# Eigen's converting constructor; with them compiled out, it is read as a
+# plausible configuration and reported as a success. The refusal has to hold in
+# both, so the same source is built both ways.
+cartan_add_boundary_test(matrix_shaped_joint_vector_test matrix_shaped_joint_vector_test.cpp)
+cartan_add_boundary_test(matrix_shaped_joint_vector_ndebug_test
+    matrix_shaped_joint_vector_test.cpp)
+target_compile_definitions(matrix_shaped_joint_vector_ndebug_test
+    PRIVATE NDEBUG _GLIBCXX_NO_ASSERTIONS)
 
 if (CARTAN_BOUNDARY_ADDRESS_SANITIZER)
     # A probe carries no test framework and exists solely to reproduce what the
