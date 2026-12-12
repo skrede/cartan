@@ -353,6 +353,17 @@ Lynch & Park, Modern Robotics, Section 6.2.2, p. 228. Both tolerances default to
   round-robin tick is atomic and can carry the accumulator past it by at most
   one unit per still-active policy.
 
+The tolerances are validated at `setup()`, which is their first use, rather than
+at construction: `convergence_criteria` and every policy's `options` stay
+aggregates, so nothing runs when one is built. A NaN or infinite tolerance is
+refused as `non_finite_input` and a negative one as `invalid_tolerance`; the
+finiteness test runs first, so a set holding both defects reports the non-finite
+one. Zero is legal. The convergence test is a strict less-than, so a zero
+tolerance is never met and the solve runs until its budget or its policy's stall
+rule ends it. `basic_ik_runner`, every native policy, `restart_wrapper` and
+`exhaustive_ik_runner` apply the same rule, and each native policy applies it to
+its own floating-point options as well (listed under [Solvers](#solvers)).
+
 ## Status and Result Types
 
 ### ik_status
@@ -371,7 +382,8 @@ enum class ik_status
     not_initialized,
     dimension_mismatch,
     non_finite_input,
-    unsupported_configuration
+    unsupported_configuration,
+    invalid_tolerance
 };
 
 constexpr const char* message(ik_status status);
@@ -387,7 +399,8 @@ vector, and every policy's work loop refuses to run from a latched terminal
 status.
 
 `setup()` returns `void`, so it reports a rejected seed or target by latching
-`dimension_mismatch` or `non_finite_input`, and `basic_ik_runner` reports a
+`dimension_mismatch` or `non_finite_input`, a rejected tolerance or option by
+latching `non_finite_input` or `invalid_tolerance`, and `basic_ik_runner` reports a
 selection it cannot rank by latching `unsupported_configuration`. Every solve policy validates its
 arguments this way, as do `basic_ik_runner`, `restart_wrapper` and
 `exhaustive_ik_runner`, so a solve driven straight through a policy, rather than
@@ -395,7 +408,9 @@ through a runner or the wrapper, is checked exactly as the others are. Because
 the chain is a parameter of `step()` and not only of `setup()`, each policy also
 records the setup-time joint count and refuses a `step()` whose chain does not
 match it. `basic_ik_runner` maps a latched status onto the same-named
-`ik_failure` reason.
+`ik_failure` reason, including one latched by a policy's own `setup()`: a policy
+that refuses its options ends the solve with that status, alone or in a race,
+rather than leaving the runner to spend its budget and report `iteration_limit`.
 
 `message()` returns a static diagnostic string; it allocates nothing.
 
@@ -444,17 +459,19 @@ enum class ik_failure
     not_initialized,
     dimension_mismatch,
     non_finite_input,
-    unsupported_configuration
+    unsupported_configuration,
+    invalid_tolerance
 };
 
 constexpr const char* message(ik_failure failure);
 ```
 
-Failure reason reported in `ik_error`. The last four name a solve that was
+Failure reason reported in `ik_error`. The last five name a solve that was
 refused before it ran: `solve()` without a preceding `setup()`, a seed whose
-length differs from the chain's joint count, a seed or target holding a NaN or
-an infinity, and a selection objective the chain or the characteristic length
-leaves undefined.
+length differs from the chain's joint count, a seed, target, tolerance or solver
+option holding a NaN or an infinity, a selection objective the chain or the
+characteristic length leaves undefined, and a negative tolerance or solver
+option.
 
 `message()` returns a static diagnostic string; it allocates nothing.
 
@@ -772,6 +789,10 @@ evaluate gain ratio, accept/reject step, update lambda.
 Reference: Lynch & Park, Modern Robotics, Section 6.2.2, pp. 225-229.
            Nielsen, "Damping Parameter in Marquardt's Method", 1999.
 
+`setup()` validates `initial_lambda_factor`, `stall_threshold` and
+`divergence_factor` under the tolerance rule of
+[convergence_criteria](#convergence_criteria).
+
 ### cartan::lbfgsb
 
 <!-- cartan:unbuilt kind=declaration -->
@@ -788,6 +809,9 @@ minimization on free variables and a backtracking Armijo line search.
 Reference: Byrd, Lu, Nocedal, Zhu, "A Limited Memory Algorithm for Bound
            Constrained Optimization", SIAM J. Sci. Comput., 1995.
 
+`setup()` validates `line_search_c`, `line_search_shrink`, `stall_threshold`
+and `divergence_factor`.
+
 ### cartan::projected_lm
 
 <!-- cartan:unbuilt kind=declaration -->
@@ -802,6 +826,10 @@ optimization step (not post-hoc clamping). Carries a built-in
 self-restart on stall via Halton re-seed, so an outer `restart_wrapper`
 adds nothing to it.
 
+`setup()` validates `initial_lambda_factor`, `stall_threshold`,
+`divergence_factor` and `trust_region_radius`, the last even when the dogleg step
+is off.
+
 ### cartan::dls
 
 <!-- cartan:unbuilt kind=declaration -->
@@ -813,6 +841,9 @@ class dls;
 Damped Least Squares with SVD-based adaptive damping (Nakamura).
 Body-frame Newton-Raphson iteration where the damping factor increases
 as the smallest singular value drops below a threshold.
+
+`setup()` validates `singularity_threshold`, `lambda_max`, `stall_threshold`
+and `divergence_factor`.
 
 ### cartan::newton_raphson
 
@@ -826,6 +857,9 @@ class newton_raphson;
 Newton-Raphson IK with undamped Gauss-Newton Hessian and backtracking
 Armijo line search for globalization. Separate angular and linear
 convergence tolerances.
+
+`setup()` validates `epsilon`, `line_search_c`, `line_search_shrink`,
+`stall_threshold` and `divergence_factor`.
 
 Reference: Nocedal & Wright, *Numerical Optimization*, Ch. 3 (line
            search), Ch. 10 (nonlinear least squares, Gauss-Newton).
@@ -847,10 +881,15 @@ class restart_wrapper;
 Restart wrapper around any inner policy satisfying `solve_policy`. When
 the inner policy reports `stalled`, `diverged`, or `iteration_limit`, the
 wrapper generates a new seed configuration from a Halton sequence and
-re-initializes the inner policy. A rejected seed or target is not one of those:
-every `setup()` overload validates its arguments and latches the terminal status
-in the wrapper, so `step()` returns `dimension_mismatch` or `non_finite_input`
-unchanged without consuming a restart, and `restarts()` stays at zero. A later
+re-initializes the inner policy. A rejected seed, target or tolerance is not one
+of those: every `setup()` overload validates its arguments and its
+`convergence_criteria` and latches the terminal status in the wrapper before the
+inner policy is set up, so `step()` returns `dimension_mismatch`,
+`non_finite_input` or `invalid_tolerance` without consuming a restart, and
+`restarts()` stays at zero. The criteria are checked in the wrapper rather than
+left to the inner policy, so an inner policy that does not check them cannot run
+on them. An option the inner policy refuses in its own `setup()` is reported the
+same way: the wrapper returns that status and restarts nothing. A later
 well-formed `setup()` clears the latch, so a wrapper that refused one call is
 still usable. `converged()`, `solution()` and `error_norm()` read through the
 same latch: a refused setup ran no attempt, so they report `false`, a
@@ -899,6 +938,9 @@ struct exhaustive_options
 
 - `max_restarts` — Halton-seed restart budget.
 - `dedup_tolerance` — joint-space distance threshold for deduplication.
+  `solve()` refuses a NaN or infinite value as `non_finite_input` and a negative
+  one as `invalid_tolerance`. Zero is legal and keeps every validated solution,
+  since no distance is below it.
 - `ranking` — how to order the deduplicated solutions.
 
 ### exhaustive_result
@@ -917,10 +959,13 @@ struct exhaustive_result
 ```
 
 `failure` is engaged only when the enumeration was refused before it could run:
-a seed of the wrong length, or a nonfinite seed or target. The runner returns at
-once in that case rather than working through the remaining seeds, so
-`restarts_attempted` is 1. An enumeration that ran and found nothing reports an
-empty `solutions` with no `failure`, which is a different answer.
+a NaN, infinite or negative tolerance in the criteria or in `dedup_tolerance`, a
+seed of the wrong length, or a nonfinite seed or target. Tolerances are checked
+before the first restart, so a refused one reports `restarts_attempted` 0; a
+refused seed or target is found at the first restart and reports 1. The runner
+returns at once in either case rather than working through the remaining seeds.
+An enumeration that ran and found nothing reports an empty `solutions` with no
+`failure`, which is a different answer.
 
 ### ranking_strategy
 

@@ -17,6 +17,7 @@
 #include "cartan/serial/ik/concepts/solve_concept.h"
 #include "cartan/serial/ik/detail/setup_validation.h"
 #include "cartan/serial/ik/detail/limit_enforcement.h"
+#include "cartan/serial/ik/detail/criteria_validation.h"
 #include "cartan/serial/ik/solver/detail/halton_seed_generator.h"
 #include "cartan/serial/ik/solver/projected_lm.h"
 
@@ -147,11 +148,12 @@ public:
         m_setup_joints = chain.num_joints();
 
         // Assigned on both outcomes, not only on failure: a wrapper is reusable,
-        // and a latch written only when the check fails would report the stale
-        // rejection for every later solve.
+        // and a latch written only when a check fails would report the stale
+        // rejection for every later solve. The criteria are checked here rather
+        // than left to the inner policy, which may be one that does not check them.
         auto held = cartan::detail::validate_solve_inputs(chain, target, q0);
-        m_precondition = held ? ik_status::running : held.error();
-        if (!held)
+        m_precondition = held ? cartan::detail::criteria_status(criteria).value_or(ik_status::running) : held.error();
+        if (m_precondition != ik_status::running)
         {
             return;
         }
@@ -184,8 +186,8 @@ public:
         m_setup_joints = chain.num_joints();
 
         auto held = cartan::detail::validate_solve_inputs(chain, target, q0);
-        m_precondition = held ? ik_status::running : held.error();
-        if (!held)
+        m_precondition = held ? cartan::detail::criteria_status(criteria).value_or(ik_status::running) : held.error();
+        if (m_precondition != ik_status::running)
         {
             return;
         }

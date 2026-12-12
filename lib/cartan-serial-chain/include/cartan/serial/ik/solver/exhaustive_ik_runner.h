@@ -3,12 +3,15 @@
 
 /// Exhaustive IK solver that collects all valid solutions via multi-start.
 
+#include "cartan/serial/ik/solver/exhaustive_types.h"
+
 #include "cartan/serial/ik/ik_result.h"
 #include "cartan/serial/ik/ik_status.h"
 #include "cartan/serial/ik/ik_validation.h"
 
 #include "cartan/serial/ik/concepts/solve_concept.h"
 #include "cartan/serial/ik/detail/setup_validation.h"
+#include "cartan/serial/ik/detail/criteria_validation.h"
 
 #include "cartan/serial/ik/solver/detail/halton_seed_generator.h"
 
@@ -23,35 +26,6 @@
 
 namespace cartan
 {
-
-enum class ranking_strategy
-{
-    distance_to_seed,
-    min_error,
-    mid_range
-};
-
-template <typename Scalar = double>
-struct exhaustive_options
-{
-    int max_restarts{100};
-    Scalar dedup_tolerance{Scalar(1e-3)};
-    ranking_strategy ranking{ranking_strategy::distance_to_seed};
-};
-
-/// `failure` is engaged only when the enumeration was refused before it could
-/// run -- a seed of the wrong length or a nonfinite seed or target. An
-/// enumeration that ran and found nothing reports an empty `solutions` with no
-/// failure, which is a different answer and must not read as the same one.
-template <typename Scalar = double, int N = dynamic>
-struct exhaustive_result
-{
-    std::vector<ik_result<Scalar, N>> solutions;
-    std::optional<ik_failure> failure{};
-    int restarts_attempted{};
-    int solutions_before_dedup{};
-    int fk_validations_failed{};
-};
 
 template <chain Chain, typename Policy>
     requires solve_policy<Policy>
@@ -74,6 +48,12 @@ public:
         const exhaustive_options<scalar_type>& options = {})
     {
         exhaustive_result<scalar_type, joints> result{};
+        if (auto refused = tolerance_refusal(criteria, options))
+        {
+            result.failure = detail::failure_reason_for(*refused);
+            return result;
+        }
+
         halton_seed_generator<Chain> seed_gen{chain, seed};
         std::vector<ik_result<scalar_type, joints>> validated;
 
@@ -146,6 +126,15 @@ public:
     }
 
 private:
+    static std::optional<ik_status> tolerance_refusal(const convergence_criteria<scalar_type>& criteria, const exhaustive_options<scalar_type>& options)
+    {
+        if (auto refused = detail::criteria_status(criteria))
+        {
+            return refused;
+        }
+        return detail::tolerance_status<scalar_type>({options.dedup_tolerance});
+    }
+
     static void rank(
         std::vector<ik_result<scalar_type, joints>>& solutions,
         const position_type& seed,
