@@ -1,7 +1,3 @@
-if (CARTAN_HAS_WNO_C2Y_EXTENSIONS)
-    list(APPEND CARTAN_WARNING_FLAGS -Wno-c2y-extensions)
-endif ()
-
 cmake_language(DEFER CALL cartan_warn_directory_targets)
 
 add_executable(include_test include_test.cpp)
@@ -38,6 +34,13 @@ add_test(NAME exceptions_factory_parity_test COMMAND exceptions_factory_parity_t
 add_executable(long_double_instantiation_test long_double_instantiation_test.cpp)
 target_link_libraries(long_double_instantiation_test PRIVATE cartan::cartan Catch2::Catch2WithMain)
 add_test(NAME long_double_instantiation_test COMMAND long_double_instantiation_test)
+
+# Only the target that expands Catch2's macros needs the suppression; include_test
+# must stay the pedantic gate for the library headers. Deferred behind the sweep
+# above, because a suppression that -Wpedantic follows suppresses nothing.
+if (CARTAN_HAS_WNO_C2Y_EXTENSIONS)
+    cmake_language(DEFER CALL target_compile_options long_double_instantiation_test PRIVATE -Wno-c2y-extensions)
+endif ()
 
 add_executable(concept_strictness_test concept_strictness_test.cpp)
 target_link_libraries(concept_strictness_test PRIVATE cartan::cartan)
