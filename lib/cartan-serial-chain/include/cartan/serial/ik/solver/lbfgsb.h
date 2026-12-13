@@ -313,8 +313,9 @@ private:
         std::size_t m = m_s_history.size();
         std::vector<scalar_type> alpha_store(m);
 
-        for (std::size_t i = m; i-- > 0;)
+        for (std::size_t k = 0; k < m; ++k)
         {
+            const std::size_t i = m - 1 - k;
             alpha_store[i] = m_rho_history[i] * m_s_history[i].dot(q_r);
             q_r -= alpha_store[i] * m_y_history[i];
         }
