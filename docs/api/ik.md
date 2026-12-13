@@ -113,10 +113,11 @@ the first policy.
 
 <!-- cartan:unbuilt kind=declaration -->
 ```cpp
+template <typename Derived>
 void setup(
     const chain_type& chain,
     const se3<scalar_type>& target,
-    const position_type& q0,
+    const Eigen::MatrixBase<Derived>& q0,
     const convergence_criteria<scalar_type>& criteria,
     const solver_options<scalar_type>& options = {});
 ```
@@ -398,8 +399,8 @@ and consumes no work units instead of reading a default-constructed joint
 vector, and every policy's work loop refuses to run from a latched terminal
 status.
 
-`setup()` returns `void`, so it reports a rejected seed or target by latching
-`dimension_mismatch` or `non_finite_input`, a rejected tolerance or option by
+`setup()` returns `void`, so it reports a rejected seed, target or error weight by
+latching `dimension_mismatch` or `non_finite_input`, a rejected tolerance or option by
 latching `non_finite_input` or `invalid_tolerance`, and `basic_ik_runner` reports a
 selection it cannot rank by latching `unsupported_configuration`. Every solve policy validates its
 arguments this way, as do `basic_ik_runner`, `restart_wrapper` and
@@ -407,7 +408,13 @@ arguments this way, as do `basic_ik_runner`, `restart_wrapper` and
 through a runner or the wrapper, is checked exactly as the others are. Because
 the chain is a parameter of `step()` and not only of `setup()`, each policy also
 records the setup-time joint count and refuses a `step()` whose chain does not
-match it. `basic_ik_runner` maps a latched status onto the same-named
+match it. The native policies, `basic_ik_runner`, `restart_wrapper` and
+`exhaustive_ik_runner::solve()` take the seed at the caller's own Eigen type and
+check it before converting it to the chain's position type, as forward
+kinematics does: a matrix holding as many components as
+the chain has joints is refused as `dimension_mismatch` whether or not assertions
+are compiled in, and a row vector of the right length is accepted.
+`basic_ik_runner` maps a latched status onto the same-named
 `ik_failure` reason, including one latched by a policy's own `setup()`: a policy
 that refuses its options ends the solve with that status, alone or in a race,
 rather than leaving the runner to spend its budget and report `iteration_limit`.
@@ -467,9 +474,9 @@ constexpr const char* message(ik_failure failure);
 ```
 
 Failure reason reported in `ik_error`. The last five name a solve that was
-refused before it ran: `solve()` without a preceding `setup()`, a seed whose
-length differs from the chain's joint count, a seed, target, tolerance or solver
-option holding a NaN or an infinity, a selection objective the chain or the
+refused before it ran: `solve()` without a preceding `setup()`, a seed that is
+not a vector of the chain's joint count, a seed, target, error weight, tolerance
+or solver option holding a NaN or an infinity, a selection objective the chain or the
 characteristic length leaves undefined, and a negative tolerance or solver
 option.
 
@@ -785,7 +792,10 @@ throughout their step mathematics. Policies without that overload do not
 accept a weight, and `restart_wrapper` offers the overload only when its
 inner policy does, so passing one where it cannot be honored fails to
 compile rather than being ignored. The weight steers the step; the
-convergence gate always reads the raw component norms.
+convergence gate always reads the raw component norms. A NaN or infinite weight
+is refused at `setup()` as `non_finite_input`. A negative weight is accepted and
+acts as its magnitude, because the objective and every step read the weight
+squared.
 
 ## Solvers
 

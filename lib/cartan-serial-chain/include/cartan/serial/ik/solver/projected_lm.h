@@ -155,19 +155,21 @@ public:
     {
     }
 
+    template <typename Derived>
     void setup(
         const Chain& chain,
         const se3<scalar_type>& target,
-        const position_type& q0,
+        const Eigen::MatrixBase<Derived>& q0,
         const convergence_criteria<scalar_type>& criteria)
     {
         setup(chain, target, q0, criteria, error_weight<scalar_type>{});
     }
 
+    template <typename Derived>
     void setup(
         const Chain& chain,
         const se3<scalar_type>& target,
-        const position_type& q0,
+        const Eigen::MatrixBase<Derived>& q0,
         const convergence_criteria<scalar_type>& criteria,
         const error_weight<scalar_type>& weight)
     {
@@ -176,17 +178,18 @@ public:
         // step() is handed. Latching a failure into the status member is how a
         // void setup() reports.
         auto refused = cartan::detail::setup_refusal(chain, target, q0, criteria, {m_options.initial_lambda_factor,
-            m_options.stall_threshold, m_options.divergence_factor, m_options.trust_region_radius});
+            m_options.stall_threshold, m_options.divergence_factor, m_options.trust_region_radius}, weight);
         if (refused)
         {
             m_status = *refused;
             return;
         }
         m_setup_joints = chain.num_joints();
-        reset_restarts(q0);
-        initialize_attempt(chain, target, q0, criteria, weight);
-        m_entry_held = m_q != q0;
-        m_entry_seed = q0;
+        const position_type& seed = q0.derived();
+        reset_restarts(seed);
+        initialize_attempt(chain, target, seed, criteria, weight);
+        m_entry_held = m_q != seed;
+        m_entry_seed = seed;
     }
 
     step_result<scalar_type> step(const Chain& chain, int N)

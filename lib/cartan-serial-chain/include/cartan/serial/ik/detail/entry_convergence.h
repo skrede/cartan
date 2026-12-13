@@ -10,6 +10,8 @@
 #include "cartan/serial/chain/chain_concept.h"
 #include "cartan/serial/fk/forward_kinematics.h"
 
+#include "cartan/types.h"
+
 #include <optional>
 
 namespace cartan::detail
@@ -18,12 +20,22 @@ namespace cartan::detail
 template <chain Chain>
 using entry_position = typename joint_state<typename Chain::scalar_type, Chain::joints>::position_type;
 
+template <chain Chain>
+vector6<typename Chain::scalar_type> entry_error(
+    const Chain& chain,
+    const se3<typename Chain::scalar_type>& target,
+    const entry_position<Chain>& q)
+{
+    return (forward_kinematics_unchecked(chain, q).end_effector.inverse() * target).log();
+}
+
 /// The convergence test a policy that clamps its seed in setup() runs once on the
 /// seed as given, and only when the clamp moved it, since clamping can hide a
-/// target the seed already meets. A seed within tolerance becomes the in-box
-/// representative q and is reported converged, or joint_limit_hit when its pose
-/// is reachable only outside the box; any other seed yields no status and leaves
-/// q and error_norm alone.
+/// target the seed already meets. A clamped seed q that meets the target is left
+/// to the first iteration, which reports it as it reports any in-box seed.
+/// Otherwise a seed within tolerance becomes the in-box representative q and is
+/// reported converged, or joint_limit_hit when its pose is reachable only outside
+/// the box; any other seed yields no status and leaves q and error_norm alone.
 template <chain Chain>
 std::optional<ik_status> converged_at_entry(
     const Chain& chain,
@@ -33,8 +45,8 @@ std::optional<ik_status> converged_at_entry(
     entry_position<Chain>& q,
     typename Chain::scalar_type& error_norm)
 {
-    auto twist = (forward_kinematics_unchecked(chain, seed).end_effector.inverse() * target).log();
-    if (!is_converged_unweighted(twist, criteria))
+    auto twist = entry_error(chain, target, seed);
+    if (!is_converged_unweighted(twist, criteria) || is_converged_unweighted(entry_error(chain, target, q), criteria))
     {
         return std::nullopt;
     }

@@ -93,10 +93,11 @@ public:
     {
     }
 
+    template <typename Derived>
     void setup(
         const chain_type& chain,
         const se3<scalar_type>& target,
-        const position_type& q0,
+        const Eigen::MatrixBase<Derived>& q0,
         const convergence_criteria<scalar_type>& criteria,
         const solver_options<scalar_type>& options = {})
     {
@@ -116,7 +117,7 @@ public:
 
         m_best_q = q0;
         m_reference_q = q0;
-        std::get<0>(m_policies).setup(chain, target, q0, criteria);
+        std::get<0>(m_policies).setup(chain, target, m_reference_q, criteria);
 
         if constexpr (sizeof...(Policies) > 1)
         {
@@ -130,10 +131,11 @@ public:
     /// setup() returns. Rejecting the temporary at the call boundary is the
     /// only safe guard -- a `const chain_type&` parameter alone would silently
     /// bind (and then dangle) an rvalue.
+    template <typename Derived>
     void setup(
         chain_type&&,
         const se3<scalar_type>&,
-        const position_type&,
+        const Eigen::MatrixBase<Derived>&,
         const convergence_criteria<scalar_type>&,
         const solver_options<scalar_type>& = {}) = delete;
 
@@ -233,10 +235,11 @@ private:
     /// Everything setup() establishes before a policy is touched, so a rejected
     /// call leaves neither a half-configured policy nor the previous solve's
     /// convergence flag, iterate and counters readable.
+    template <typename Derived>
     std::optional<ik_status> refuse_setup(
         const chain_type& chain,
         const se3<scalar_type>& target,
-        const position_type& q0,
+        const Eigen::MatrixBase<Derived>& q0,
         const convergence_criteria<scalar_type>& criteria) const
     {
         if (auto held = cartan::detail::validate_solve_inputs(chain, target, q0); !held)

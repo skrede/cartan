@@ -41,10 +41,11 @@ public:
     static_assert(std::is_floating_point_v<scalar_type>,
         "exhaustive_ik_runner requires a floating-point Scalar type");
 
+    template <typename Derived>
     exhaustive_result<scalar_type, joints> solve(
         const Chain& chain,
         const se3<scalar_type>& target,
-        const position_type& seed,
+        const Eigen::MatrixBase<Derived>& seed,
         const convergence_criteria<scalar_type>& criteria,
         const exhaustive_options<scalar_type>& options = {})
     {
@@ -54,19 +55,33 @@ public:
             result.failure = detail::failure_reason_for(*refused);
             return result;
         }
-
-        auto validated = run_restarts(chain, target, seed, criteria, options.max_restarts, result);
-        if (result.failure)
+        // The caller's seed is the first restart's, refused before it is
+        // converted to the chain's position type rather than after.
+        if (auto held = detail::validate_solve_inputs(chain, target, seed); !held)
+        {
+            result.restarts_attempted = 1;
+            result.failure = detail::failure_reason_for(held.error());
             return result;
-
-        result.solutions_before_dedup = static_cast<int>(validated.size());
-        result.solutions = deduplicated(std::move(validated), options.dedup_tolerance);
-        detail::rank_solutions(result.solutions, seed, chain, options.ranking);
+        }
+        enumerate(chain, target, seed.derived(), criteria, options, result);
         return result;
     }
 
 private:
     using solution_list = std::vector<ik_result<scalar_type, joints>>;
+
+    static void enumerate(const Chain& chain, const se3<scalar_type>& target, const position_type& seed,
+        const convergence_criteria<scalar_type>& criteria, const exhaustive_options<scalar_type>& options,
+        exhaustive_result<scalar_type, joints>& result)
+    {
+        auto validated = run_restarts(chain, target, seed, criteria, options.max_restarts, result);
+        if (result.failure)
+            return;
+
+        result.solutions_before_dedup = static_cast<int>(validated.size());
+        result.solutions = deduplicated(std::move(validated), options.dedup_tolerance);
+        detail::rank_solutions(result.solutions, seed, chain, options.ranking);
+    }
 
     static std::optional<ik_status> tolerance_refusal(const convergence_criteria<scalar_type>& criteria, const exhaustive_options<scalar_type>& options)
     {

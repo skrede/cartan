@@ -94,19 +94,21 @@ public:
     {
     }
 
+    template <typename Derived>
     void setup(
         const Chain& chain,
         const se3<scalar_type>& target,
-        const position_type& q0,
+        const Eigen::MatrixBase<Derived>& q0,
         const convergence_criteria<scalar_type>& criteria)
     {
         setup(chain, target, q0, criteria, error_weight<scalar_type>{});
     }
 
+    template <typename Derived>
     void setup(
         const Chain& chain,
         const se3<scalar_type>& target,
-        const position_type& q0,
+        const Eigen::MatrixBase<Derived>& q0,
         const convergence_criteria<scalar_type>& criteria,
         const error_weight<scalar_type>& weight)
     {
@@ -114,21 +116,19 @@ public:
         // joint count recorded here is the other half, re-checked against the
         // chain step() is handed. Latching a failure into the status member is
         // how a void setup() reports: the loop's running guard refuses to run.
-        if (auto held = cartan::detail::validate_solve_inputs(chain, target, q0); !held)
-        {
-            m_status = held.error();
-            return;
-        }
-        if (auto refused = tolerance_refusal(criteria); refused)
+        auto refused = cartan::detail::setup_refusal(chain, target, q0, criteria, {m_options.line_search_c,
+            m_options.line_search_shrink, m_options.stall_threshold, m_options.divergence_factor}, weight);
+        if (refused)
         {
             m_status = *refused;
             return;
         }
 
         m_setup_joints = chain.num_joints();
+        const position_type& seed = q0.derived();
 
         m_target = target;
-        m_q = q0;
+        m_q = seed;
         m_criteria = criteria;
         m_weight = weight;
         m_iterations = 0;
@@ -146,8 +146,8 @@ public:
         }
 
         m_q = m_q.cwiseMax(m_lower).cwiseMin(m_upper);
-        m_entry_held = m_q != q0;
-        m_entry_seed = q0;
+        m_entry_held = m_q != seed;
+        m_entry_seed = seed;
 
         auto result = ObjectivePolicy::evaluate_with_gradient(chain, m_target, m_q, m_weight);
         m_f = result.info.objective;
@@ -233,16 +233,6 @@ private:
         scalar_type directional_derivative;
         scalar_type max_alpha;
     };
-
-    std::optional<ik_status> tolerance_refusal(const convergence_criteria<scalar_type>& criteria) const
-    {
-        if (auto refused = cartan::detail::criteria_status(criteria); refused)
-        {
-            return refused;
-        }
-        return cartan::detail::tolerance_status<scalar_type>({m_options.line_search_c, m_options.line_search_shrink,
-            m_options.stall_threshold, m_options.divergence_factor});
-    }
 
     std::optional<ik_status> entry_status(const Chain& chain, int N)
     {

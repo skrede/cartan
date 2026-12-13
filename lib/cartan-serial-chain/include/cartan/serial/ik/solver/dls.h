@@ -95,10 +95,11 @@ public:
     {
     }
 
+    template <typename Derived>
     void setup(
         const Chain& chain,
         const se3<scalar_type>& target,
-        const position_type& q0,
+        const Eigen::MatrixBase<Derived>& q0,
         const convergence_criteria<scalar_type>& criteria)
     {
         // Half of what the iteration loop below is entitled to assume; the

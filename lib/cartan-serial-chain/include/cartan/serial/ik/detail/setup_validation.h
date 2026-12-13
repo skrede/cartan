@@ -8,6 +8,10 @@
 
 #include "cartan/serial/ik/ik_status.h"
 
+#include "cartan/serial/ik/policy/error_weight.h"
+
+#include "cartan/serial/fk/detail/shape_validation.h"
+
 #include "cartan/lie/se3.h"
 
 #include "cartan/expected.h"
@@ -19,7 +23,10 @@ namespace cartan::detail
 {
 
 /// Shape and finiteness of everything a solve reads from its caller, tested
-/// once before the first forward-kinematics call.
+/// once before the first forward-kinematics call. The seed is tested at the
+/// caller's own type, before any conversion to the chain's position type: a
+/// fixed-size conversion reads a matrix of the right component count as a
+/// plausible configuration once assertions are compiled out.
 ///
 /// Reports an `ik_status` rather than an `ik_failure` because the caller's
 /// immediate need is a value to latch into its status member; the runner maps
@@ -31,12 +38,13 @@ cartan::expected<void, ik_status> validate_solve_inputs(
     const se3<Scalar, Policy>& target,
     const Vector& q0)
 {
-    if (q0.size() != chain.num_joints())
+    if (auto held = check_joint_vector(chain, q0); !held)
     {
-        return cartan::unexpected(ik_status::dimension_mismatch);
+        return cartan::unexpected(held.error() == chain_failure::dimension_mismatch
+            ? ik_status::dimension_mismatch
+            : ik_status::non_finite_input);
     }
-    if (!q0.allFinite()
-        || !target.translation().allFinite()
+    if (!target.translation().allFinite()
         || !target.rotation().quaternion_ref().coeffs().allFinite())
     {
         return cartan::unexpected(ik_status::non_finite_input);
@@ -46,17 +54,24 @@ cartan::expected<void, ik_status> validate_solve_inputs(
 
 /// The status a setup latches, in the order a caller can act on it: a malformed
 /// input, then a malformed convergence criterion, then a malformed policy option.
+/// A negative weight is accepted: every consumer reads a weight squared, so its
+/// sign cannot change a solve.
 template <typename Chain, typename Scalar, typename Policy, typename Vector>
 std::optional<ik_status> setup_refusal(
     const Chain& chain,
     const se3<Scalar, Policy>& target,
     const Vector& q0,
     const convergence_criteria<Scalar>& criteria,
-    std::initializer_list<Scalar> option_tolerances)
+    std::initializer_list<Scalar> option_tolerances,
+    const error_weight<Scalar>& weight = {})
 {
     if (auto held = validate_solve_inputs(chain, target, q0); !held)
     {
         return held.error();
+    }
+    if (!weight.weights.allFinite())
+    {
+        return ik_status::non_finite_input;
     }
     if (auto refused = criteria_status(criteria); refused)
     {

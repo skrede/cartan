@@ -80,19 +80,21 @@ public:
     {
     }
 
+    template <typename Derived>
     void setup(
         const Chain& chain,
         const se3<scalar_type>& target,
-        const position_type& q0,
+        const Eigen::MatrixBase<Derived>& q0,
         const convergence_criteria<scalar_type>& criteria)
     {
         setup(chain, target, q0, criteria, error_weight<scalar_type>{});
     }
 
+    template <typename Derived>
     void setup(
         const Chain& chain,
         const se3<scalar_type>& target,
-        const position_type& q0,
+        const Eigen::MatrixBase<Derived>& q0,
         const convergence_criteria<scalar_type>& criteria,
         const error_weight<scalar_type>& weight)
     {
@@ -101,7 +103,8 @@ public:
         // chain step() is handed. Latching a failure into the status member is
         // how a void setup() reports: the loop's running guard refuses to run.
         auto refused = cartan::detail::setup_refusal(chain, target, q0, criteria, {m_options.epsilon,
-            m_options.line_search_c, m_options.line_search_shrink, m_options.stall_threshold, m_options.divergence_factor});
+            m_options.line_search_c, m_options.line_search_shrink, m_options.stall_threshold, m_options.divergence_factor},
+            weight);
         if (refused)
         {
             m_status = *refused;
@@ -111,7 +114,7 @@ public:
         m_target = target;
         m_criteria = criteria;
         m_weight = weight;
-        start_at(chain, q0);
+        start_at(chain, q0.derived());
     }
 
     step_result<scalar_type> step(const Chain& chain, int N)

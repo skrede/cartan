@@ -83,10 +83,11 @@ public:
     {
     }
 
+    template <typename Derived>
     void setup(
         const Chain& chain,
         const se3<scalar_type>& target,
-        const position_type& q0,
+        const Eigen::MatrixBase<Derived>& q0,
         const convergence_criteria<scalar_type>& criteria)
     {
         // Half of what the iteration loop below is entitled to assume; the
@@ -145,10 +146,11 @@ public:
     /// moment setup() returns. A plain `const Chain&` parameter would silently
     /// bind an rvalue, so the temporary is rejected at the call boundary
     /// instead.
+    template <typename Derived>
     void setup(
         Chain&&,
         const se3<scalar_type>&,
-        const position_type&,
+        const Eigen::MatrixBase<Derived>&,
         const convergence_criteria<scalar_type>&) = delete;
 
     step_result<scalar_type> step(const Chain& chain, int N)

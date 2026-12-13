@@ -17,7 +17,6 @@
 #include "cartan/serial/ik/concepts/solve_concept.h"
 #include "cartan/serial/ik/detail/setup_validation.h"
 #include "cartan/serial/ik/detail/limit_enforcement.h"
-#include "cartan/serial/ik/detail/criteria_validation.h"
 #include "cartan/serial/ik/solver/detail/halton_seed_generator.h"
 #include "cartan/serial/ik/solver/projected_lm.h"
 
@@ -125,74 +124,32 @@ public:
     {
     }
 
+    template <typename Derived>
     void setup(
         const Chain& chain,
         const se3<scalar_type>& target,
-        const position_type& q0,
+        const Eigen::MatrixBase<Derived>& q0,
         const convergence_criteria<scalar_type>& criteria)
     {
-        m_chain = std::cref(chain);
-        m_target = target;
-        m_criteria = criteria;
-        m_weight = error_weight<scalar_type>{};
-        m_seed_reference = q0;
-        m_restart_count = 0;
-        m_total_iterations = 0;
-        m_best_lambda = scalar_type(0);
-        m_best_error = std::numeric_limits<scalar_type>::max();
-        m_best_q_error = std::numeric_limits<scalar_type>::max();
-        m_best_feasible = false;
-        m_best_valid = false;
-        m_aborted = false;
-        m_best_q = detail::poison_joint_position<scalar_type, joints>(chain.num_joints());
-        m_setup_joints = chain.num_joints();
-
-        // Assigned on both outcomes, not only on failure: a wrapper is reusable,
-        // and a latch written only when a check fails would report the stale
-        // rejection for every later solve. The criteria are checked here rather
-        // than left to the inner policy, which may be one that does not check them.
-        auto held = cartan::detail::validate_solve_inputs(chain, target, q0);
-        m_precondition = held ? cartan::detail::criteria_status(criteria).value_or(ik_status::running) : held.error();
-        if (m_precondition != ik_status::running)
+        if (begin_search(chain, target, q0, criteria, error_weight<scalar_type>{}))
         {
-            return;
+            m_inner.setup(chain, target, m_seed_reference, criteria);
         }
-
-        m_inner.setup(chain, target, q0, criteria);
     }
 
+    template <typename Derived>
     void setup(
         const Chain& chain,
         const se3<scalar_type>& target,
-        const position_type& q0,
+        const Eigen::MatrixBase<Derived>& q0,
         const convergence_criteria<scalar_type>& criteria,
         const error_weight<scalar_type>& weight)
         requires detail::weighted_setup_policy<InnerPolicy, Chain>
     {
-        m_chain = std::cref(chain);
-        m_target = target;
-        m_criteria = criteria;
-        m_weight = weight;
-        m_seed_reference = q0;
-        m_restart_count = 0;
-        m_total_iterations = 0;
-        m_best_lambda = scalar_type(0);
-        m_best_error = std::numeric_limits<scalar_type>::max();
-        m_best_q_error = std::numeric_limits<scalar_type>::max();
-        m_best_feasible = false;
-        m_best_valid = false;
-        m_aborted = false;
-        m_best_q = detail::poison_joint_position<scalar_type, joints>(chain.num_joints());
-        m_setup_joints = chain.num_joints();
-
-        auto held = cartan::detail::validate_solve_inputs(chain, target, q0);
-        m_precondition = held ? cartan::detail::criteria_status(criteria).value_or(ik_status::running) : held.error();
-        if (m_precondition != ik_status::running)
+        if (begin_search(chain, target, q0, criteria, weight))
         {
-            return;
+            m_inner.setup(chain, target, m_seed_reference, criteria, weight);
         }
-
-        m_inner.setup(chain, target, q0, criteria, weight);
     }
 
     /// Deleted rvalue overloads: the wrapper borrows the chain for its whole
@@ -201,16 +158,18 @@ public:
     /// bind an rvalue, so the temporary is rejected at the call boundary
     /// instead -- effectively `setup(Chain&&) = delete` (borrowed-not-owned:
     /// the chain must outlive the wrapper).
+    template <typename Derived>
     void setup(
         Chain&&,
         const se3<scalar_type>&,
-        const position_type&,
+        const Eigen::MatrixBase<Derived>&,
         const convergence_criteria<scalar_type>&) = delete;
 
+    template <typename Derived>
     void setup(
         Chain&&,
         const se3<scalar_type>&,
-        const position_type&,
+        const Eigen::MatrixBase<Derived>&,
         const convergence_criteria<scalar_type>&,
         const error_weight<scalar_type>&)
         requires detail::weighted_setup_policy<InnerPolicy, Chain> = delete;
@@ -322,6 +281,47 @@ public:
     }
 
 private:
+    // Assigned on both outcomes, not only on failure: a wrapper is reusable,
+    // and a latch written only when a check fails would report the stale
+    // rejection for every later solve. The criteria and the weight are checked
+    // here rather than left to the inner policy, which may not check them.
+    template <typename Derived>
+    bool begin_search(
+        const Chain& chain,
+        const se3<scalar_type>& target,
+        const Eigen::MatrixBase<Derived>& q0,
+        const convergence_criteria<scalar_type>& criteria,
+        const error_weight<scalar_type>& weight)
+    {
+        m_chain = std::cref(chain);
+        m_target = target;
+        m_criteria = criteria;
+        m_weight = weight;
+        reset_search(chain.num_joints());
+        auto refused = cartan::detail::setup_refusal(chain, target, q0, criteria, {}, weight);
+        m_precondition = refused.value_or(ik_status::running);
+        if (refused)
+        {
+            return false;
+        }
+        m_seed_reference = q0;
+        return true;
+    }
+
+    void reset_search(int joint_count)
+    {
+        m_restart_count = 0;
+        m_total_iterations = 0;
+        m_best_lambda = scalar_type(0);
+        m_best_error = std::numeric_limits<scalar_type>::max();
+        m_best_q_error = std::numeric_limits<scalar_type>::max();
+        m_best_feasible = false;
+        m_best_valid = false;
+        m_aborted = false;
+        m_best_q = detail::poison_joint_position<scalar_type, joints>(joint_count);
+        m_setup_joints = joint_count;
+    }
+
     void track_best_lambda()
     {
         scalar_type current_error = m_inner.error_norm();

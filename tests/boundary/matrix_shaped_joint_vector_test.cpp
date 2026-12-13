@@ -76,6 +76,63 @@ static void expect_row_vector_matches_column(const Chain& chain)
     REQUIRE(from_row->end_effector.matrix() == from_column->end_effector.matrix());
 }
 
+template <typename Chain>
+static spp::se3<typename Chain::scalar_type> reachable_pose(const Chain& chain)
+{
+    using Scalar = typename Chain::scalar_type;
+    return spp::forward_kinematics(chain, joint_vector(chain.num_joints(), Scalar(0.1)))->end_effector;
+}
+
+template <typename Policy, typename Chain>
+static void expect_policy_refuses_matrix(const Chain& chain)
+{
+    using Scalar = typename Chain::scalar_type;
+    for (const auto& q : matrix_shaped_vectors<Scalar>())
+    {
+        Policy policy;
+        policy.setup(chain, reachable_pose(chain), q, spp::convergence_criteria<Scalar>{});
+        REQUIRE(policy.step(chain, 1).status == spp::ik_status::dimension_mismatch);
+    }
+}
+
+template <typename Chain>
+static void expect_policies_refuse_matrix(const Chain& chain)
+{
+    expect_policy_refuses_matrix<spp::lm<Chain>>(chain);
+    expect_policy_refuses_matrix<spp::dls<Chain>>(chain);
+    expect_policy_refuses_matrix<spp::lbfgsb<Chain>>(chain);
+    expect_policy_refuses_matrix<spp::projected_lm<Chain>>(chain);
+    expect_policy_refuses_matrix<spp::newton_raphson<Chain>>(chain);
+    expect_policy_refuses_matrix<spp::restart_wrapper<Chain, spp::newton_raphson<Chain>>>(chain);
+}
+
+template <typename Chain>
+static void expect_runners_refuse_matrix(const Chain& chain)
+{
+    using Scalar = typename Chain::scalar_type;
+    for (const auto& q : matrix_shaped_vectors<Scalar>())
+    {
+        spp::basic_ik_runner<spp::newton_raphson<Chain>> runner;
+        runner.setup(chain, reachable_pose(chain), q, spp::convergence_criteria<Scalar>{});
+        auto solved = runner.solve();
+        REQUIRE_FALSE(solved.has_value());
+        REQUIRE(solved.error().reason == spp::ik_failure::dimension_mismatch);
+        auto enumerated = spp::exhaustive_ik_runner<Chain, spp::newton_raphson<Chain>>{}.solve(
+            chain, reachable_pose(chain), q, spp::convergence_criteria<Scalar>{});
+        REQUIRE(enumerated.failure == spp::ik_failure::dimension_mismatch);
+    }
+}
+
+template <typename Chain>
+static void expect_row_vector_seed_solves(const Chain& chain)
+{
+    using Scalar = typename Chain::scalar_type;
+    const Eigen::RowVectorX<Scalar> row = joint_vector(chain.num_joints(), Scalar(0.1)).transpose();
+    spp::basic_ik_runner<spp::newton_raphson<Chain>> runner;
+    runner.setup(chain, reachable_pose(chain), row, spp::convergence_criteria<Scalar>{});
+    REQUIRE(runner.solve().has_value());
+}
+
 TEMPLATE_TEST_CASE("forward_kinematics refuses a matrix-shaped joint vector",
     "[fk][boundary]", double, float)
 {
@@ -113,4 +170,22 @@ TEMPLATE_TEST_CASE("a row vector of the chain's length gives the column vector's
     expect_row_vector_matches_column<Scalar>(dynamic_chain_adapter<Scalar>(dynamic));
     expect_row_vector_matches_column<Scalar>(make_six_joint_fixed_chain<Scalar>());
     expect_row_vector_matches_column<Scalar>(make_six_joint_static_chain<Scalar>());
+}
+
+TEMPLATE_TEST_CASE("every iterative IK entry point refuses a matrix-shaped seed",
+    "[ik][boundary]", double, float)
+{
+    using Scalar = TestType;
+    expect_policies_refuse_matrix(make_six_joint_dynamic_chain<Scalar>());
+    expect_policies_refuse_matrix(make_six_joint_fixed_chain<Scalar>());
+    expect_runners_refuse_matrix(make_six_joint_dynamic_chain<Scalar>());
+    expect_runners_refuse_matrix(make_six_joint_fixed_chain<Scalar>());
+}
+
+TEMPLATE_TEST_CASE("a row vector seed of the chain's length is accepted",
+    "[ik][boundary]", double, float)
+{
+    using Scalar = TestType;
+    expect_row_vector_seed_solves(make_six_joint_dynamic_chain<Scalar>());
+    expect_row_vector_seed_solves(make_six_joint_fixed_chain<Scalar>());
 }
