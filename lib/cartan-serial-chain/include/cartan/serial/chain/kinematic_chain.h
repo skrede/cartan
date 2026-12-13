@@ -26,7 +26,6 @@
 
 #include <vector>
 #include <cstddef>
-#include <algorithm>
 #include <stdexcept>
 #include <type_traits>
 
@@ -156,11 +155,6 @@ private:
         {
             detail::refuse_invalid_argument(
                 "kinematic_chain: screw axes and home pose must be finite");
-        }
-        if (std::ranges::any_of(m_axes, detail::moves_nothing<screw_axis<Scalar>>))
-        {
-            detail::refuse_invalid_argument(
-                "kinematic_chain: every screw axis must move its joint");
         }
         if (m_axes.empty())
         {

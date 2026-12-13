@@ -125,8 +125,9 @@ add_test(NAME lm_matching_chain_is_clean
 set_tests_properties(lm_chain_swap_stops lm_matching_chain_is_clean
     PROPERTIES TIMEOUT 30)
 
-# so2's refusal of a zero (cos, sin) pair must stop the process identically
-# whether or not assertions are compiled in, so the probe is built both ways.
+# so2's refusal of a zero (cos, sin) pair or an infinite component must stop the
+# process identically whether or not assertions are compiled in, and a NaN angle
+# must reach the caller as a NaN rotation in both, so the probe is built both ways.
 add_executable(so2_zero_norm_probe so2_zero_norm_probe.cpp)
 add_executable(so2_zero_norm_probe_ndebug so2_zero_norm_probe.cpp)
 target_compile_definitions(so2_zero_norm_probe_ndebug PRIVATE NDEBUG _GLIBCXX_NO_ASSERTIONS)
@@ -134,7 +135,8 @@ foreach (probe IN ITEMS so2_zero_norm_probe so2_zero_norm_probe_ndebug)
     target_link_libraries(${probe} PRIVATE cartan::cartan)
     string(REPLACE "so2_zero_norm_probe" "" infix "${probe}")
     foreach (scalar IN ITEMS double float)
-        foreach (expectation IN ITEMS "zero_norm_stops;zero;stop" "unit_norm_is_clean;unit;clean")
+        foreach (expectation IN ITEMS "zero_norm_stops;zero;stop" "unit_norm_is_clean;unit;clean"
+                "infinite_component_stops;infinite;stop" "exp_nan_propagates;exp_nan;clean")
             list(GET expectation 0 case)
             list(GET expectation 1 mode)
             list(GET expectation 2 expect)

@@ -30,7 +30,9 @@ public:
     }
 
     /// Construct from cos/sin pair. Strict policy normalizes to the unit circle
-    /// and stops the process on a pair whose norm is NaN or within epsilon of zero.
+    /// and stops the process on a pair within epsilon of zero or with an infinite
+    /// component, neither of which has a direction. A NaN component propagates
+    /// into the result, as it does through so3, so exp(NaN) yields a NaN rotation.
     so2(Scalar cos_val, Scalar sin_val)
         : m_cos(cos_val)
         , m_sin(sin_val)
@@ -38,11 +40,10 @@ public:
         if constexpr (Policy::normalize_on_construct)
         {
             Scalar n = std::hypot(m_cos, m_sin);
-            // Negated so a NaN norm is refused too, and a stop rather than an
-            // assert so the refusal does not depend on NDEBUG.
+            // A stop rather than an assert so the refusal does not depend on NDEBUG.
             if constexpr (Policy::assert_valid)
             {
-                if (!(n > detail::epsilon_v<Scalar>))
+                if (std::isinf(m_cos) || std::isinf(m_sin) || n <= detail::epsilon_v<Scalar>)
                 {
                     detail::fail_stop();
                 }

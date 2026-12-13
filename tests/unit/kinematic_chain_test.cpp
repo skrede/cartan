@@ -230,17 +230,3 @@ TEMPLATE_TEST_CASE("kinematic_chain rejects a nonfinite home pose",
             nonfinite_home<S>(), axes, limits)),
         std::invalid_argument);
 }
-
-TEMPLATE_TEST_CASE("kinematic_chain refuses a zero-magnitude axis",
-    "[kinematic_chain][boundary]", double, float)
-{
-    using S = TestType;
-    std::vector<cartan::joint_limits<S>> limits = {cartan::testing::limits(S(-1), S(1))};
-
-    REQUIRE_THROWS_AS(
-        (cartan::kinematic_chain<S, cartan::dynamic>(
-            cartan::se3<S>::identity(),
-            {cartan::screw_axis<S>::revolute(cartan::vector3<S>::Zero(), {0, 0, 0})},
-            limits)),
-        std::invalid_argument);
-}

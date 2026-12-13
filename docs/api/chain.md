@@ -60,15 +60,15 @@ static screw_axis prismatic(const vector3<Scalar>& direction);
 Construct a prismatic joint screw axis. `direction` is the translation
 direction (will be normalized). Sets `omega = 0`.
 
-Both factories throw `std::invalid_argument` when the direction normalizes to
-zero, which would otherwise be a joint that never moves: an exact zero, a
-magnitude whose square underflows (returned unchanged by the normalization), or
-one whose square overflows (normalized to zero). A build without exceptions
-stops the process instead. A nonfinite direction is not refused here; it is
-stored unchanged and refused by `kinematic_chain` and `static_chain::make`.
-Neither refusal depends on `NDEBUG`; nor does that of `so2`'s strict
-`(cos, sin)` constructor, which stops the process on a zero or NaN pair (see
-[Lie groups](lie.md)).
+Both factories throw `std::invalid_argument` on a zero direction, which would
+otherwise be a joint that never moves. A build without exceptions stops the
+process instead. Every finite nonzero direction normalizes to a unit one,
+including a magnitude whose square underflows or overflows: such a direction is
+divided by its largest component before it is normalized. A nonfinite direction
+is not refused here; it is stored nonfinite and refused by `kinematic_chain` and
+`static_chain::make`. Neither refusal depends on `NDEBUG`; nor does that of
+`so2`'s strict `(cos, sin)` constructor, which stops the process on a zero pair
+or an infinite component and lets a NaN propagate (see [Lie groups](lie.md)).
 
 <!-- cartan:unbuilt kind=declaration -->
 ```cpp
@@ -436,8 +436,7 @@ kinematic_chain(
   `axes`.
 
 Throws `std::invalid_argument` if `axes.size() != limits.size()`, if any
-screw-axis component or the home pose is non-finite, if any screw axis has both
-a zero angular and a zero linear part (a joint that moves nothing), or if the
+screw-axis component or the home pose is non-finite, or if the
 chain has no joints; a build without exceptions takes the fail-stop path instead. Caches
 `joint_kind` per joint so
 FK / Jacobian can dispatch into compile-time specializations.
@@ -527,8 +526,7 @@ release build behaves exactly as a debug build does:
 
 - `chain_failure::non_finite_input` — the home pose or any screw-axis
   component is NaN or infinite. The `screw_axis::revolute` and
-  `screw_axis::prismatic` factories refuse only a direction that normalizes
-  to zero, so a nonfinite input reaches the axis silently; this is where it
+  `screw_axis::prismatic` factories refuse only a zero direction, so a nonfinite input reaches the axis silently; this is where it
   is caught.
 - `chain_failure::tag_axis_contradiction` — a stored axis is not the
   principal axis its compile-time tag names. The comparison is exact, with

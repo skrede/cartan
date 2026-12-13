@@ -322,34 +322,29 @@ TEMPLATE_TEST_CASE("screw_axis: the unvalidated factories still admit a nonfinit
     REQUIRE_FALSE(sp.v().allFinite());
 }
 
-// Eigen's normalized() returns a vector whose squared norm underflows unchanged
-// and divides one whose squared norm overflows down to zero, so each of these
-// would otherwise reach the chain as a joint that never moves.
-TEMPLATE_TEST_CASE("screw_axis: the factories refuse a direction that normalizes to zero",
+TEMPLATE_TEST_CASE("screw_axis: the factories refuse a zero direction", "[screw_axis][boundary]", double, float)
+{
+    using S = TestType;
+    const cartan::vector3<S> zero = cartan::vector3<S>::Zero();
+    REQUIRE_THROWS_AS(cartan::screw_axis<S>::revolute(zero, zero), std::invalid_argument);
+    REQUIRE_THROWS_AS(cartan::screw_axis<S>::prismatic(zero), std::invalid_argument);
+}
+
+// Eigen's normalized() returns a direction whose square underflows unchanged and
+// one whose square overflows as zero, yet each is a representable unit direction.
+TEMPLATE_TEST_CASE("screw_axis: the factories normalize a direction whose square underflows or overflows",
     "[screw_axis][boundary]", double, float)
 {
     using S = TestType;
     using lim = std::numeric_limits<S>;
-    const cartan::vector3<S> point(S(0), S(0), S(0));
-
-    for (S magnitude : {S(0), lim::min(), lim::max()})
+    const cartan::vector3<S> diagonal = cartan::vector3<S>(S(1), S(-1), S(0)).normalized();
+    for (S magnitude : {lim::denorm_min(), lim::min(), lim::max()})
     {
-        const cartan::vector3<S> direction(magnitude, S(0), S(0));
-        REQUIRE_THROWS_AS(cartan::screw_axis<S>::revolute(direction, point),
-            std::invalid_argument);
-        REQUIRE_THROWS_AS(cartan::screw_axis<S>::prismatic(direction),
-            std::invalid_argument);
+        const auto revolute = cartan::screw_axis<S>::revolute({magnitude, -magnitude, S(0)}, {S(0), S(0), S(1)});
+        REQUIRE(revolute.omega() == diagonal);
+        REQUIRE(revolute.v() == -diagonal.cross(cartan::vector3<S>(S(0), S(0), S(1))));
+        REQUIRE(cartan::screw_axis<S>::prismatic({magnitude, S(0), S(0)}).v() == cartan::vector3<S>::UnitX());
     }
-}
-
-TEST_CASE("screw_axis: the factories refuse a double direction at 1e-200 and 1e200",
-    "[screw_axis][boundary]")
-{
-    const cartan::vector3<double> point(0.0, 0.0, 0.0);
-    REQUIRE_THROWS_AS(cartan::screw_axis<double>::revolute({1e-200, 0, 0}, point),
-        std::invalid_argument);
-    REQUIRE_THROWS_AS(cartan::screw_axis<double>::revolute({1e200, 0, 0}, point),
-        std::invalid_argument);
-    REQUIRE_THROWS_AS(cartan::screw_axis<double>::prismatic({1e-200, 0, 0}),
-        std::invalid_argument);
+    const cartan::vector3<S> ordinary(S(1), S(2), S(3));
+    REQUIRE(cartan::screw_axis<S>::revolute(ordinary, cartan::vector3<S>::Zero()).omega() == ordinary.normalized());
 }

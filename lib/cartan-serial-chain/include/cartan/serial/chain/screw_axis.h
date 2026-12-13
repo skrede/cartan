@@ -32,14 +32,15 @@ class screw_axis
 public:
     /// Construct a revolute joint screw axis.
     ///
-    /// Throws std::invalid_argument (stops the process without exceptions) when
-    /// the axis normalizes to zero: an exact zero, or a magnitude whose square
-    /// underflows or overflows. A nonfinite axis is stored unchanged.
+    /// Throws std::invalid_argument (stops the process without exceptions) on a
+    /// zero axis. Any finite nonzero axis normalizes to a unit one, including a
+    /// magnitude whose square underflows or overflows. A nonfinite axis is
+    /// stored nonfinite.
     static screw_axis revolute(
         const vector3<Scalar>& axis,
         const vector3<Scalar>& point)
     {
-        vector3<Scalar> w = axis.normalized();
+        vector3<Scalar> w = detail::unit_direction(axis);
         if (detail::is_null_direction(w))
         {
             detail::refuse_invalid_argument(
@@ -49,11 +50,11 @@ public:
         return screw_axis(w, v);
     }
 
-    /// Construct a prismatic joint screw axis; refuses a direction that
-    /// normalizes to zero exactly as revolute() does.
+    /// Construct a prismatic joint screw axis; refuses a zero direction and
+    /// normalizes every other one exactly as revolute() does.
     static screw_axis prismatic(const vector3<Scalar>& direction)
     {
-        vector3<Scalar> v = direction.normalized();
+        vector3<Scalar> v = detail::unit_direction(direction);
         if (detail::is_null_direction(v))
         {
             detail::refuse_invalid_argument(

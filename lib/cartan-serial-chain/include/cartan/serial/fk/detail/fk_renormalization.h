@@ -42,15 +42,16 @@ void renormalize_if_drifted(se3<Scalar, fast_policy>& accum)
     }
 }
 
-/// Reads four of the six independent terms of R^T R - I to keep the per-joint
-/// check cheap; the two it skips grow no faster, and the repair resets all six.
+/// The largest of the six independent terms of |R^T R - I|.
 template <typename Scalar>
 Scalar orthonormality_drift(const matrix3<Scalar>& R)
 {
     return std::max({std::abs(R.col(0).squaredNorm() - Scalar(1)),
         std::abs(R.col(1).squaredNorm() - Scalar(1)),
         std::abs(R.col(2).squaredNorm() - Scalar(1)),
-        std::abs(R.col(0).dot(R.col(1)))});
+        std::abs(R.col(0).dot(R.col(1))),
+        std::abs(R.col(0).dot(R.col(2))),
+        std::abs(R.col(1).dot(R.col(2)))});
 }
 
 /// Gram-Schmidt on the first two columns, the third their cross product, which
