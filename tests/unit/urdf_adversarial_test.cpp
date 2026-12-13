@@ -5,6 +5,7 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include <string>
+#include <stdexcept>
 #include <filesystem>
 
 /// The loader is the library's only untrusted-input surface, and these are the
@@ -17,7 +18,7 @@
 /// Each fixture is chosen so it clears every gate except the one under test.
 /// The two cases that do not read a document are here because they are the two
 /// halves of the same boundary: what the loader refuses to narrow, and what the
-/// construction spelling beneath it still lets through.
+/// construction spelling beneath it refuses.
 
 namespace
 {
@@ -121,24 +122,20 @@ TEST_CASE("adversarial: an <axis> whose squared magnitude overflows is refused a
     CHECK(as_float.error().detail.find("overflow_axis_joint") != std::string::npos);
 }
 
-/// The residual, asserted so it is not misread as closed. The construction
-/// spelling stays deliberately unvalidated, so a chain assembled in code rather
-/// than loaded from a description can still hold an axis that is finite, zero,
-/// and no longer a joint. Neither input is a NaN: a zero vector and an
-/// overflowing one both take a branch of normalized() that never divides badly.
-TEST_CASE("adversarial: the unvalidated construction spelling still yields a dead axis",
+/// An overflowing direction normalizes to exactly zero rather than to a NaN, so
+/// it is refused as a joint that moves nothing.
+TEST_CASE("adversarial: the construction spelling refuses a direction that overflows to zero",
           "[urdf_adversarial]")
 {
     cartan::vector3<float> huge;
     huge << 1e30f, 0, 0;
-    const auto overflowed = cartan::screw_axis<float>::revolute(huge, {0, 0, 0});
-    CHECK(overflowed.to_vector().allFinite());
-    CHECK_FALSE(overflowed.is_revolute());
-    CHECK(overflowed.omega().norm() == 0.0f);
+    CHECK_THROWS_AS(cartan::screw_axis<float>::revolute(huge, {0, 0, 0}), std::invalid_argument);
+    CHECK_THROWS_AS(cartan::screw_axis<float>::prismatic(huge), std::invalid_argument);
 
     cartan::vector3<double> huge_d;
     huge_d << 1e200, 0, 0;
-    CHECK_FALSE(cartan::screw_axis<double>::revolute(huge_d, {0, 0, 0}).is_revolute());
+    CHECK_THROWS_AS(cartan::screw_axis<double>::revolute(huge_d, {0, 0, 0}), std::invalid_argument);
+    CHECK_THROWS_AS(cartan::screw_axis<double>::prismatic(huge_d), std::invalid_argument);
 }
 
 /// The narrowing step is the only place a caller asking for a scalar narrower
