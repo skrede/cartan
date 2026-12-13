@@ -194,8 +194,11 @@ its running product only when the squared-norm deviation passes
 checks. Ordinary chains never reach that threshold (a seven-joint float
 chain drifts about `1e-6`, a double chain about `1e-15`), so their results
 are the unrenormalized products bit for bit; only chains hundreds of float
-joints long or longer are repaired. The matrix-form FK applies the same
-threshold to its rotation matrix and re-orthonormalizes it by Gram-Schmidt.
+joints long or longer are repaired. Fixed-size chains of seven joints or
+fewer compile the check out; a dynamic-size chain keeps it, which costs about
+3-4% of a six- or seven-joint FK evaluation (GCC 16, x86-64, Release). The
+matrix-form FK applies the same threshold to its rotation matrix and
+re-orthonormalizes it by Gram-Schmidt.
 
 Pass as the second argument to `so3(quaternion, trusted_unit_t)`,
 `se3(se3<P2>, trusted_unit_t)`, or any other constructor / method that
