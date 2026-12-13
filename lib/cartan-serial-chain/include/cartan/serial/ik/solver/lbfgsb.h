@@ -19,11 +19,11 @@
 #include "cartan/serial/ik/concepts/solve_concept.h"
 #include "cartan/serial/ik/solver/detail/analytical_gradient.h"
 #include "cartan/serial/ik/detail/convergence.h"
+#include "cartan/serial/ik/detail/position_bounds.h"
 #include "cartan/serial/ik/detail/stall_detection.h"
 #include "cartan/serial/ik/detail/setup_validation.h"
 #include "cartan/serial/ik/detail/entry_convergence.h"
 #include "cartan/serial/ik/detail/limit_enforcement.h"
-#include "cartan/serial/ik/detail/criteria_validation.h"
 
 #include "cartan/lie/se3.h"
 #include "cartan/serial/chain/joint_state.h"
@@ -33,6 +33,7 @@
 
 #include <array>
 #include <cmath>
+#include <tuple>
 #include <vector>
 #include <utility>
 #include <optional>
@@ -88,8 +89,6 @@ public:
         , m_gradient(detail::poison_joint_position<scalar_type, joints>())
         , m_lower(detail::poison_joint_position<scalar_type, joints>())
         , m_upper(detail::poison_joint_position<scalar_type, joints>())
-        , m_entry_seed(detail::poison_joint_position<scalar_type, joints>())
-        , m_entry_held(false)
         , m_options(opts)
     {
     }
@@ -125,96 +124,24 @@ public:
         }
 
         m_setup_joints = chain.num_joints();
-        const position_type& seed = q0.derived();
-
         m_target = target;
-        m_q = seed;
         m_criteria = criteria;
         m_weight = weight;
-        m_iterations = 0;
-        m_status = ik_status::running;
-        m_error_history.clear();
-        m_gamma = scalar_type(1);
-
-        int n = chain.num_joints();
-        m_lower.resize(n);
-        m_upper.resize(n);
-        for (std::size_t i = 0; i < static_cast<std::size_t>(n); ++i)
-        {
-            m_lower(static_cast<int>(i)) = chain.limits()[i].position_min();
-            m_upper(static_cast<int>(i)) = chain.limits()[i].position_max();
-        }
-
-        m_q = m_q.cwiseMax(m_lower).cwiseMin(m_upper);
-        m_entry_held = m_q != seed;
-        m_entry_seed = seed;
-
-        auto result = ObjectivePolicy::evaluate_with_gradient(chain, m_target, m_q, m_weight);
-        m_f = result.info.objective;
-        m_gradient = result.gradient;
-        m_body_error = result.info.body_error;
-        m_weighted_error = result.info.weighted_error;
-        m_error_norm = result.info.body_error.norm();
-        m_initial_error = m_error_norm;
-
-        m_s_history.clear();
-        m_y_history.clear();
-        m_rho_history.clear();
+        start_at(chain, q0.derived());
     }
 
     step_result<scalar_type> step(const Chain& chain, int N)
     {
         m_status = cartan::detail::chain_bound_status(m_status, m_setup_joints, chain);
-        if (auto entry = entry_status(chain, N); entry)
+        if (auto entry = m_entry.run(chain, N, m_target, m_criteria, m_q, m_error_norm, m_status); entry)
         {
             return {*entry, {1, m_error_norm}};
         }
-
         int units = 0;
         while (units < N && m_status == ik_status::running)
         {
-            // Raw (unweighted) stopping test: error_weight biases the objective
-            // and step, but the convergence tolerance is checked on the
-            // unweighted body error so it matches every other solver's gate.
-            if (cartan::detail::is_converged_unweighted(m_body_error, m_criteria))
-            {
-                m_status = ik_status::converged;
-                ++units;
-                break;
-            }
-
-            ++m_iterations;
             ++units;
-            if (m_iterations >= m_criteria.max_iterations_per_attempt)
-            {
-                m_status = ik_status::iteration_limit;
-                break;
-            }
-
-            int n = static_cast<int>(m_q.size());
-
-            auto [direction, directional_derivative, max_alpha] = compute_descent_direction(n);
-            if (max_alpha < std::numeric_limits<scalar_type>::epsilon() ||
-                directional_derivative >= scalar_type(0))
-            {
-                update_stall_detection();
-                continue;
-            }
-
-            position_type q_old = m_q;
-            position_type g_old = m_gradient;
-            scalar_type f_old = m_f;
-
-            if (!armijo_line_search(chain, direction, directional_derivative, max_alpha, f_old))
-            {
-                update_stall_detection();
-                continue;
-            }
-
-            update_lbfgs_history(q_old, g_old);
-
-            update_stall_detection();
-            cartan::detail::enforce_limits<LimitsPolicy>(m_q, chain);
+            iterate(chain);
         }
         return {m_status, {units, m_error_norm}};
     }
@@ -234,15 +161,66 @@ private:
         scalar_type max_alpha;
     };
 
-    std::optional<ik_status> entry_status(const Chain& chain, int N)
+    void start_at(const Chain& chain, const position_type& q0)
     {
-        if (N <= 0 || m_status != ik_status::running || !std::exchange(m_entry_held, false))
+        m_iterations = 0;
+        m_status = ik_status::running;
+        m_error_history.clear();
+        m_gamma = scalar_type(1);
+        std::tie(m_lower, m_upper) = cartan::detail::position_bounds(chain);
+        m_q = q0.cwiseMax(m_lower).cwiseMin(m_upper);
+        m_entry.arm(q0, m_q);
+        auto result = ObjectivePolicy::evaluate_with_gradient(chain, m_target, m_q, m_weight);
+        m_f = result.info.objective;
+        m_gradient = result.gradient;
+        m_body_error = result.info.body_error;
+        m_weighted_error = result.info.weighted_error;
+        m_error_norm = result.info.body_error.norm();
+        m_initial_error = m_error_norm;
+        m_s_history.clear();
+        m_y_history.clear();
+        m_rho_history.clear();
+    }
+
+    void iterate(const Chain& chain)
+    {
+        if (auto halt = terminal_status(); halt)
         {
-            return std::nullopt;
+            m_status = *halt;
+            return;
         }
-        auto entry = cartan::detail::converged_at_entry(chain, m_target, m_criteria, m_entry_seed, m_q, m_error_norm);
-        m_status = entry.value_or(m_status);
-        return entry;
+        auto [direction, directional_derivative, max_alpha] = compute_descent_direction(static_cast<int>(m_q.size()));
+        if (max_alpha < std::numeric_limits<scalar_type>::epsilon() || directional_derivative >= scalar_type(0))
+        {
+            update_stall_detection();
+            return;
+        }
+        position_type q_old = m_q;
+        position_type g_old = m_gradient;
+        if (!armijo_line_search(chain, direction, directional_derivative, max_alpha, m_f))
+        {
+            update_stall_detection();
+            return;
+        }
+        update_lbfgs_history(q_old, g_old);
+        update_stall_detection();
+        cartan::detail::enforce_limits<LimitsPolicy>(m_q, chain);
+    }
+
+    // Raw (unweighted) stopping test: error_weight biases the objective and
+    // step, but the convergence tolerance is checked on the unweighted body
+    // error so it matches every other solver's gate.
+    std::optional<ik_status> terminal_status()
+    {
+        if (cartan::detail::is_converged_unweighted(m_body_error, m_criteria))
+        {
+            return ik_status::converged;
+        }
+        if (++m_iterations >= m_criteria.max_iterations_per_attempt)
+        {
+            return ik_status::iteration_limit;
+        }
+        return std::nullopt;
     }
 
     descent_result compute_descent_direction(int n)
@@ -423,8 +401,7 @@ private:
     position_type m_gradient;
     position_type m_lower;
     position_type m_upper;
-    position_type m_entry_seed;
-    bool m_entry_held;
+    cartan::detail::entry_check<Chain> m_entry;
     vector6<scalar_type> m_body_error{vector6<scalar_type>::Zero()};
     vector6<scalar_type> m_weighted_error{vector6<scalar_type>::Zero()};
     convergence_criteria<scalar_type> m_criteria{};

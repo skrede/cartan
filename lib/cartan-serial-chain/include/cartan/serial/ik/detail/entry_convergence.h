@@ -1,17 +1,21 @@
 #ifndef HPP_GUARD_CARTAN_SERIAL_IK_DETAIL_ENTRY_CONVERGENCE_H
 #define HPP_GUARD_CARTAN_SERIAL_IK_DETAIL_ENTRY_CONVERGENCE_H
 
-#include "cartan/serial/ik/ik_status.h"
 #include "cartan/serial/ik/detail/convergence.h"
 #include "cartan/serial/ik/detail/limit_enforcement.h"
 
-#include "cartan/lie/se3.h"
+#include "cartan/serial/ik/ik_status.h"
+
 #include "cartan/serial/chain/joint_state.h"
 #include "cartan/serial/chain/chain_concept.h"
+
 #include "cartan/serial/fk/forward_kinematics.h"
+
+#include "cartan/lie/se3.h"
 
 #include "cartan/types.h"
 
+#include <utility>
 #include <optional>
 
 namespace cartan::detail
@@ -56,6 +60,49 @@ std::optional<ik_status> converged_at_entry(
         ? ik_status::converged
         : ik_status::joint_limit_hit;
 }
+
+/// The seed a clamping policy's setup() moved, held until its first step with
+/// work to do runs the at-entry test on it.
+template <chain Chain>
+class entry_check
+{
+    using scalar_type = typename Chain::scalar_type;
+
+public:
+    entry_check()
+        : m_seed(poison_joint_position<scalar_type, Chain::joints>())
+        , m_held(false)
+    {
+    }
+
+    void arm(const entry_position<Chain>& seed, const entry_position<Chain>& clamped)
+    {
+        m_seed = seed;
+        m_held = clamped != seed;
+    }
+
+    std::optional<ik_status> run(
+        const Chain& chain,
+        int N,
+        const se3<scalar_type>& target,
+        const convergence_criteria<scalar_type>& criteria,
+        entry_position<Chain>& q,
+        scalar_type& error_norm,
+        ik_status& status)
+    {
+        if (N <= 0 || status != ik_status::running || !std::exchange(m_held, false))
+        {
+            return std::nullopt;
+        }
+        auto entry = converged_at_entry(chain, target, criteria, m_seed, q, error_norm);
+        status = entry.value_or(status);
+        return entry;
+    }
+
+private:
+    entry_position<Chain> m_seed;
+    bool m_held;
+};
 
 }
 

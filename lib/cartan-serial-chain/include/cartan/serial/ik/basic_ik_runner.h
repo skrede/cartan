@@ -19,7 +19,6 @@
 #include "cartan/serial/ik/concepts/solve_concept.h"
 #include "cartan/serial/ik/detail/setup_validation.h"
 #include "cartan/serial/ik/detail/selection_metrics.h"
-#include "cartan/serial/ik/detail/criteria_validation.h"
 #include "cartan/serial/ik/solver/detail/halton_seed_generator.h"
 
 #include "cartan/lie/se3.h"
@@ -242,11 +241,7 @@ private:
         const Eigen::MatrixBase<Derived>& q0,
         const convergence_criteria<scalar_type>& criteria) const
     {
-        if (auto held = cartan::detail::validate_solve_inputs(chain, target, q0); !held)
-        {
-            return held.error();
-        }
-        if (auto refused = cartan::detail::criteria_status(criteria); refused)
+        if (auto refused = cartan::detail::setup_refusal(chain, target, q0, criteria, {}); refused)
         {
             return refused;
         }
@@ -315,32 +310,15 @@ private:
     {
         auto inner = std::get<0>(m_policies).step(m_chain->get(), N);
         auto policy_status = inner.status;
-        position_type q = std::get<0>(m_policies).solution();
-
         if (cartan::detail::is_setup_failure(policy_status))
         {
             m_status = policy_status;
             return inner;
         }
-
         if (policy_status == ik_status::converged)
         {
-            m_found_convergence = true;
-            const scalar_type err = std::get<0>(m_policies).error_norm();
-
-            if (m_objective == ik_objective::speed)
-            {
-                m_status = ik_status::converged;
-                m_best_q = q;
-                m_best_error_norm = err;
-                return inner;
-            }
-
-            update_best(q, err);
-            std::get<0>(m_policies).setup(m_chain->get(), m_target, restart_seed(), m_criteria);
-            return {ik_status::running, inner.metrics};
+            return single_converged(inner);
         }
-
         if (policy_status == ik_status::diverged ||
             policy_status == ik_status::stalled ||
             policy_status == ik_status::iteration_limit)
@@ -348,8 +326,27 @@ private:
             m_status = m_found_convergence ? ik_status::converged : policy_status;
             return {m_status, inner.metrics};
         }
-
         return inner;
+    }
+
+    step_result<scalar_type> single_converged(const step_result<scalar_type>& inner)
+    {
+        auto& policy = std::get<0>(m_policies);
+        position_type q = policy.solution();
+        m_found_convergence = true;
+        const scalar_type err = policy.error_norm();
+
+        if (m_objective == ik_objective::speed)
+        {
+            m_status = ik_status::converged;
+            m_best_q = q;
+            m_best_error_norm = err;
+            return inner;
+        }
+
+        update_best(q, err);
+        policy.setup(m_chain->get(), m_target, restart_seed(), m_criteria);
+        return {ik_status::running, inner.metrics};
     }
 
     /// One round-robin across the active policies. A tick is atomic, so it bills
@@ -381,57 +378,58 @@ private:
     {
         if (m_early_stop || m_parked[I])
             return;
-
-        auto& policy = std::get<I>(m_policies);
-        auto ticked = policy.step(m_chain->get(), 1);
-        auto status = ticked.status;
+        auto ticked = std::get<I>(m_policies).step(m_chain->get(), 1);
         units += ticked.metrics.units_consumed;
-
         // A policy that refused its own setup is a caller error no other policy's
         // result can stand in for, so the race ends on it.
-        if (cartan::detail::is_setup_failure(status))
+        if (cartan::detail::is_setup_failure(ticked.status))
         {
-            m_status = status;
+            m_status = ticked.status;
             m_early_stop = true;
             park_all();
-            return;
         }
-
-        if (status == ik_status::converged)
+        else if (ticked.status == ik_status::converged || is_terminal(ticked.status))
         {
-            m_parked[I] = true;
-            m_results[I].emplace(parked_result{
-                .q = policy.solution(),
-                .error_norm = policy.error_norm(),
-                .metric = candidate_metric(policy.solution(), policy.error_norm()),
-                .iterations = policy.iterations(),
-                .converged = true
-            });
-            m_found_convergence = true;
-
-            if (m_objective == ik_objective::speed)
-            {
-                m_early_stop = true;
-                m_best_solver_index = static_cast<int>(I);
-                m_best_q = policy.solution();
-                park_all();
-                return;
-            }
-        }
-        else if (is_terminal(status))
-        {
-            m_parked[I] = true;
-            m_results[I].emplace(parked_result{
-                .q = policy.solution(),
-                .error_norm = policy.error_norm(),
-                .iterations = policy.iterations(),
-                .converged = false
-            });
+            park<I>(ticked.status == ik_status::converged);
         }
         else
         {
             any_running = true;
         }
+    }
+
+    template <std::size_t I>
+    void park(bool converged)
+        requires (sizeof...(Policies) > 1)
+    {
+        auto& policy = std::get<I>(m_policies);
+        m_parked[I] = true;
+        m_results[I].emplace(parked_result{
+            .q = policy.solution(),
+            .error_norm = policy.error_norm(),
+            .metric = converged ? candidate_metric(policy.solution(), policy.error_norm()) : std::nullopt,
+            .iterations = policy.iterations(),
+            .converged = converged
+        });
+        if (converged)
+        {
+            record_convergence<I>();
+        }
+    }
+
+    template <std::size_t I>
+    void record_convergence()
+        requires (sizeof...(Policies) > 1)
+    {
+        m_found_convergence = true;
+        if (m_objective != ik_objective::speed)
+        {
+            return;
+        }
+        m_early_stop = true;
+        m_best_solver_index = static_cast<int>(I);
+        m_best_q = std::get<I>(m_policies).solution();
+        park_all();
     }
 
     /// Total by construction: an enumeration of the terminal statuses would read

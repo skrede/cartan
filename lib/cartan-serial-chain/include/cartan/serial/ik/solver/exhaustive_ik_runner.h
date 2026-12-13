@@ -50,7 +50,7 @@ public:
         const exhaustive_options<scalar_type>& options = {})
     {
         exhaustive_result<scalar_type, joints> result{};
-        if (auto refused = tolerance_refusal(criteria, options))
+        if (auto refused = detail::tolerance_refusal<scalar_type>(criteria, {options.dedup_tolerance}))
         {
             result.failure = detail::failure_reason_for(*refused);
             return result;
@@ -81,15 +81,6 @@ private:
         result.solutions_before_dedup = static_cast<int>(validated.size());
         result.solutions = deduplicated(std::move(validated), options.dedup_tolerance);
         detail::rank_solutions(result.solutions, seed, chain, options.ranking);
-    }
-
-    static std::optional<ik_status> tolerance_refusal(const convergence_criteria<scalar_type>& criteria, const exhaustive_options<scalar_type>& options)
-    {
-        if (auto refused = detail::criteria_status(criteria))
-        {
-            return refused;
-        }
-        return detail::tolerance_status<scalar_type>({options.dedup_tolerance});
     }
 
     static solution_list run_restarts(const Chain& chain, const se3<scalar_type>& target, const position_type& seed,

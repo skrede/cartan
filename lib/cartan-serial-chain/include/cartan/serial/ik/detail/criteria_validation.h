@@ -38,6 +38,19 @@ std::optional<ik_status> criteria_status(const convergence_criteria<Scalar>& cri
     return tolerance_status<Scalar>({criteria.position_tol, criteria.orientation_tol});
 }
 
+/// A malformed convergence criterion first, then a malformed policy option.
+template <typename Scalar>
+std::optional<ik_status> tolerance_refusal(
+    const convergence_criteria<Scalar>& criteria,
+    std::initializer_list<Scalar> option_tolerances)
+{
+    if (auto refused = criteria_status(criteria); refused)
+    {
+        return refused;
+    }
+    return tolerance_status<Scalar>(option_tolerances);
+}
+
 }
 
 #endif

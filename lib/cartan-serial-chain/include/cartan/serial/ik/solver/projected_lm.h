@@ -149,8 +149,6 @@ public:
         , m_q_min(detail::poison_joint_position<scalar_type, joints>())
         , m_q_max(detail::poison_joint_position<scalar_type, joints>())
         , m_seed_reference(detail::poison_joint_position<scalar_type, joints>())
-        , m_entry_seed(detail::poison_joint_position<scalar_type, joints>())
-        , m_entry_held(false)
         , m_options(opts)
     {
     }
@@ -188,8 +186,7 @@ public:
         const position_type& seed = q0.derived();
         reset_restarts(seed);
         initialize_attempt(chain, target, seed, criteria, weight);
-        m_entry_held = m_q != seed;
-        m_entry_seed = seed;
+        m_entry.arm(seed, m_q);
     }
 
     step_result<scalar_type> step(const Chain& chain, int N)
@@ -203,52 +200,17 @@ public:
         {
             return {m_status, {0, m_error_norm}};
         }
-
-        int units = 0;
         if (m_aborted)
         {
             return {ik_status::aborted, {0, m_error_norm}};
         }
-        if (auto entry = entry_status(chain, N); entry)
+        if (auto entry = m_entry.run(chain, N, m_target, m_criteria, m_q, m_error_norm, m_status); entry)
         {
             ++m_total_iterations;
             update_best(chain);
             return {*entry, {1, m_error_norm}};
         }
-        while (units < N && m_status != ik_status::converged)
-        {
-            auto inner_status = perform_lm_iteration(chain);
-            ++m_total_iterations;
-            ++units;
-
-            if (inner_status == ik_status::converged)
-            {
-                m_status = ik_status::converged;
-                update_best(chain);
-                break;
-            }
-            if (inner_status == ik_status::running)
-            {
-                continue;
-            }
-
-            // Terminal attempt: fold its final iterate into the feasibility-first
-            // best-so-far before discarding it for a fresh seed.
-            update_best(chain);
-
-            if (m_restart_count >= m_options.max_restarts)
-            {
-                m_status = inner_status;
-                break;
-            }
-
-            auto q_new = halton_seed_generator<Chain>{chain, m_seed_reference}(m_restart_count);
-            ++m_restart_count;
-
-            // Free restart event: re-initialize the attempt without billing
-            // additional units beyond the failing inner attempt's per-iter charge.
-            initialize_attempt(chain, m_target, q_new, m_criteria, m_weight);
-        }
+        int units = iterate(chain, N);
         return {m_status, {units, m_error_norm}};
     }
 
@@ -281,15 +243,43 @@ private:
         m_aborted = false;
     }
 
-    std::optional<ik_status> entry_status(const Chain& chain, int N)
+    int iterate(const Chain& chain, int N)
     {
-        if (N <= 0 || m_status != ik_status::running || !std::exchange(m_entry_held, false))
+        int units = 0;
+        while (units < N && m_status != ik_status::converged)
         {
-            return std::nullopt;
+            auto inner_status = perform_lm_iteration(chain);
+            ++m_total_iterations;
+            ++units;
+            if (inner_status == ik_status::converged)
+            {
+                m_status = ik_status::converged;
+                update_best(chain);
+                break;
+            }
+            if (inner_status != ik_status::running && !restart(chain, inner_status))
+            {
+                break;
+            }
         }
-        auto entry = cartan::detail::converged_at_entry(chain, m_target, m_criteria, m_entry_seed, m_q, m_error_norm);
-        m_status = entry.value_or(m_status);
-        return entry;
+        return units;
+    }
+
+    // A terminal attempt's final iterate is folded into the feasibility-first
+    // best-so-far before it is discarded for a fresh seed. The restart itself
+    // bills nothing beyond the failing attempt's per-iteration charge.
+    bool restart(const Chain& chain, ik_status inner_status)
+    {
+        update_best(chain);
+        if (m_restart_count >= m_options.max_restarts)
+        {
+            m_status = inner_status;
+            return false;
+        }
+        auto q_new = halton_seed_generator<Chain>{chain, m_seed_reference}(m_restart_count);
+        ++m_restart_count;
+        initialize_attempt(chain, m_target, q_new, m_criteria, m_weight);
+        return true;
     }
 
     // Retain the best-so-far iterate lexicographically: a feasible iterate always
@@ -692,8 +682,7 @@ private:
     position_type m_q_min;
     position_type m_q_max;
     position_type m_seed_reference;
-    position_type m_entry_seed;
-    bool m_entry_held;
+    cartan::detail::entry_check<Chain> m_entry;
     vector6<scalar_type> m_V_b{vector6<scalar_type>::Zero()};
     convergence_criteria<scalar_type> m_criteria{};
     error_weight<scalar_type> m_weight{};

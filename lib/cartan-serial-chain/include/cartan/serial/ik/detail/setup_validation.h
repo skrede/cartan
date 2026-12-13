@@ -73,11 +73,7 @@ std::optional<ik_status> setup_refusal(
     {
         return ik_status::non_finite_input;
     }
-    if (auto refused = criteria_status(criteria); refused)
-    {
-        return refused;
-    }
-    return tolerance_status<Scalar>(option_tolerances);
+    return tolerance_refusal(criteria, option_tolerances);
 }
 
 /// The chain is a parameter of every solve policy's step(), not the object

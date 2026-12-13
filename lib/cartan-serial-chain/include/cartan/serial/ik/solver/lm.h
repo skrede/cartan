@@ -20,7 +20,6 @@
 #include "cartan/serial/ik/detail/stall_detection.h"
 #include "cartan/serial/ik/detail/setup_validation.h"
 #include "cartan/serial/ik/detail/limit_enforcement.h"
-#include "cartan/serial/ik/detail/criteria_validation.h"
 
 #include "cartan/lie/se3.h"
 #include "cartan/detail/compat.h"
@@ -94,12 +93,9 @@ public:
         // joint count recorded here is the other half, re-checked against the
         // chain step() is handed. Latching a failure into the status member is
         // how a void setup() reports: the loop's running guard refuses to run.
-        if (auto held = cartan::detail::validate_solve_inputs(chain, target, q0); !held)
-        {
-            m_status = held.error();
-            return;
-        }
-        if (auto refused = tolerance_refusal(criteria); refused)
+        auto refused = cartan::detail::setup_refusal(chain, target, q0, criteria, {m_options.initial_lambda_factor,
+            m_options.stall_threshold, m_options.divergence_factor});
+        if (refused)
         {
             m_status = *refused;
             return;
@@ -286,16 +282,6 @@ public:
     ik_status status() const { return m_status; }
 
 private:
-    std::optional<ik_status> tolerance_refusal(const convergence_criteria<scalar_type>& criteria) const
-    {
-        if (auto refused = cartan::detail::criteria_status(criteria); refused)
-        {
-            return refused;
-        }
-        return cartan::detail::tolerance_status<scalar_type>({m_options.initial_lambda_factor, m_options.stall_threshold,
-            m_options.divergence_factor});
-    }
-
     bool evaluate_gain_and_update_damping(
         const position_type& dq,
         const auto& g,
