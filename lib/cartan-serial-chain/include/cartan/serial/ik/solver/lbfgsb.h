@@ -34,6 +34,7 @@
 #include <array>
 #include <cmath>
 #include <vector>
+#include <utility>
 #include <optional>
 #include <algorithm>
 
@@ -87,6 +88,8 @@ public:
         , m_gradient(detail::poison_joint_position<scalar_type, joints>())
         , m_lower(detail::poison_joint_position<scalar_type, joints>())
         , m_upper(detail::poison_joint_position<scalar_type, joints>())
+        , m_entry_seed(detail::poison_joint_position<scalar_type, joints>())
+        , m_entry_held(false)
         , m_options(opts)
     {
     }
@@ -143,7 +146,8 @@ public:
         }
 
         m_q = m_q.cwiseMax(m_lower).cwiseMin(m_upper);
-        m_entry_seed = m_q != q0 ? std::optional<position_type>(q0) : std::nullopt;
+        m_entry_held = m_q != q0;
+        m_entry_seed = q0;
 
         auto result = ObjectivePolicy::evaluate_with_gradient(chain, m_target, m_q, m_weight);
         m_f = result.info.objective;
@@ -242,7 +246,7 @@ private:
 
     std::optional<ik_status> entry_status(const Chain& chain, int N)
     {
-        if (N <= 0 || m_status != ik_status::running)
+        if (N <= 0 || m_status != ik_status::running || !std::exchange(m_entry_held, false))
         {
             return std::nullopt;
         }
@@ -429,7 +433,8 @@ private:
     position_type m_gradient;
     position_type m_lower;
     position_type m_upper;
-    std::optional<position_type> m_entry_seed;
+    position_type m_entry_seed;
+    bool m_entry_held;
     vector6<scalar_type> m_body_error{vector6<scalar_type>::Zero()};
     vector6<scalar_type> m_weighted_error{vector6<scalar_type>::Zero()};
     convergence_criteria<scalar_type> m_criteria{};

@@ -49,6 +49,7 @@
 #include <tuple>
 #include <vector>
 #include <limits>
+#include <utility>
 #include <optional>
 #include <algorithm>
 #include <type_traits>
@@ -148,6 +149,8 @@ public:
         , m_q_min(detail::poison_joint_position<scalar_type, joints>())
         , m_q_max(detail::poison_joint_position<scalar_type, joints>())
         , m_seed_reference(detail::poison_joint_position<scalar_type, joints>())
+        , m_entry_seed(detail::poison_joint_position<scalar_type, joints>())
+        , m_entry_held(false)
         , m_options(opts)
     {
     }
@@ -182,7 +185,8 @@ public:
         m_setup_joints = chain.num_joints();
         reset_restarts(q0);
         initialize_attempt(chain, target, q0, criteria, weight);
-        m_entry_seed = m_q != q0 ? std::optional<position_type>(q0) : std::nullopt;
+        m_entry_held = m_q != q0;
+        m_entry_seed = q0;
     }
 
     step_result<scalar_type> step(const Chain& chain, int N)
@@ -276,7 +280,7 @@ private:
 
     std::optional<ik_status> entry_status(const Chain& chain, int N)
     {
-        if (N <= 0 || m_status != ik_status::running)
+        if (N <= 0 || m_status != ik_status::running || !std::exchange(m_entry_held, false))
         {
             return std::nullopt;
         }
@@ -685,7 +689,8 @@ private:
     position_type m_q_min;
     position_type m_q_max;
     position_type m_seed_reference;
-    std::optional<position_type> m_entry_seed;
+    position_type m_entry_seed;
+    bool m_entry_held;
     vector6<scalar_type> m_V_b{vector6<scalar_type>::Zero()};
     convergence_criteria<scalar_type> m_criteria{};
     error_weight<scalar_type> m_weight{};

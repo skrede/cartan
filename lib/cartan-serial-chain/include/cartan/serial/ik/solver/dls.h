@@ -189,7 +189,7 @@ public:
             // even when both matrix dimensions are compile-time constants. Once the
             // decomposition's write loop and the reads below are inlined into one
             // function, GCC cannot prove that size equals min(rows, cols), so the
-            // last element reads as possibly unwritten; for a fixed-size Jacobian it
+            // trailing elements read as possibly unwritten; for a fixed-size Jacobian it
             // is that minimum unconditionally. Only -O3 raises this -- -O0, -O1 and
             // -O2 are clean, as is clang on the same source.
 #if defined(__GNUC__) && !defined(__clang__)
@@ -204,9 +204,6 @@ public:
 
             scalar_type sigma_min = sigma(rank - 1);
             scalar_type sigma_max = sigma(0);
-#if defined(__GNUC__) && !defined(__clang__)
-#pragma GCC diagnostic pop
-#endif
             scalar_type lambda_sq{0};
 
             if (sigma_min < m_options.singularity_threshold)
@@ -221,6 +218,9 @@ public:
             {
                 damped(i) = sigma(i) / (sigma(i) * sigma(i) + lambda_sq);
             }
+#if defined(__GNUC__) && !defined(__clang__)
+#pragma GCC diagnostic pop
+#endif
 
             auto U_r = svd.matrixU().leftCols(rank);
             auto V_r = svd.matrixV().leftCols(rank);

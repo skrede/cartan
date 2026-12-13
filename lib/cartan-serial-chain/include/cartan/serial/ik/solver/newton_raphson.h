@@ -32,6 +32,7 @@
 #include <cmath>
 #include <tuple>
 #include <vector>
+#include <utility>
 #include <optional>
 #include <algorithm>
 
@@ -73,6 +74,8 @@ public:
         : m_q(detail::poison_joint_position<scalar_type, joints>())
         , m_lower(detail::poison_joint_position<scalar_type, joints>())
         , m_upper(detail::poison_joint_position<scalar_type, joints>())
+        , m_entry_seed(detail::poison_joint_position<scalar_type, joints>())
+        , m_entry_held(false)
         , m_options(opts)
     {
     }
@@ -139,7 +142,8 @@ private:
     position_type m_q;
     position_type m_lower;
     position_type m_upper;
-    std::optional<position_type> m_entry_seed;
+    position_type m_entry_seed;
+    bool m_entry_held;
     convergence_criteria<scalar_type> m_criteria{};
     error_weight<scalar_type> m_weight{};
     options m_options{};
@@ -157,14 +161,15 @@ private:
         m_error_history.clear();
         std::tie(m_lower, m_upper) = cartan::detail::position_bounds(chain);
         m_q = q0.cwiseMax(m_lower).cwiseMin(m_upper);
-        m_entry_seed = m_q != q0 ? std::optional<position_type>(q0) : std::nullopt;
+        m_entry_held = m_q != q0;
+        m_entry_seed = q0;
         m_error_norm = ObjectivePolicy::evaluate(chain, m_target, m_q, m_weight).body_error.norm();
         m_initial_error = m_error_norm;
     }
 
     std::optional<ik_status> entry_status(const Chain& chain, int N)
     {
-        if (N <= 0 || m_status != ik_status::running)
+        if (N <= 0 || m_status != ik_status::running || !std::exchange(m_entry_held, false))
         {
             return std::nullopt;
         }
