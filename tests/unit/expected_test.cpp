@@ -95,6 +95,10 @@ TEST_CASE("expected: error_or returns default on success", "[expected]")
 TEST_CASE("expected: copy and move preserve state", "[expected]")
 {
     cartan::expected<int, std::string> ok(42);
+    // Also keeps GCC's AddressSanitizer builds, where a scope marker hides the
+    // stored flag, from reporting the untaken error branch as uninitialized;
+    // likewise for and_then and transform below.
+    REQUIRE(ok.has_value());
     auto copy = ok;
     REQUIRE(copy.has_value());
     REQUIRE(*copy == 42);
@@ -140,6 +144,7 @@ TEST_CASE("expected: and_then chains value transformations", "[expected]")
         return x * 2;
     };
     cartan::expected<int, std::string> e(21);
+    REQUIRE(e.has_value());
     auto r = e.and_then(doubled);
     REQUIRE(r.has_value());
     REQUIRE(*r == 42);
@@ -153,6 +158,7 @@ TEST_CASE("expected: and_then chains value transformations", "[expected]")
 TEST_CASE("expected: transform applies function to value, propagates error", "[expected]")
 {
     cartan::expected<int, std::string> e(7);
+    REQUIRE(e.has_value());
     auto r = e.transform([](int x) { return x + 1; });
     REQUIRE(r.has_value());
     REQUIRE(*r == 8);
