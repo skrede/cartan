@@ -16,6 +16,7 @@
 #include "cartan/serial/ik/ik_status.h"
 #include "cartan/serial/ik/policy/limits_policy.h"
 #include "cartan/serial/ik/detail/limit_enforcement.h"
+#include "cartan/serial/ik/solver/detail/seeding_window.h"
 
 #include "cartan/lie/se3.h"
 #include "cartan/serial/chain/joint_state.h"
@@ -194,10 +195,11 @@ void perturb_nlopt_solution(
     for (int i = 0; i < n; ++i)
     {
         auto idx = static_cast<std::size_t>(i);
-        double range = static_cast<double>(
-            limits[idx].position_max() - limits[idx].position_min());
+        const Scalar range = cartan::detail::finite_range_or(
+            limits[idx].position_max() - limits[idx].position_min(),
+            cartan::detail::seeding_window(chain, i));
         double perturbation = dist(rng) *
-            static_cast<double>(restart_scale) * range;
+            static_cast<double>(restart_scale) * static_cast<double>(range);
         x[idx] = std::clamp(
             x[idx] + perturbation,
             static_cast<double>(limits[idx].position_min()),

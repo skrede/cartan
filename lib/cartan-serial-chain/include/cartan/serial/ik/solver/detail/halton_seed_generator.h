@@ -11,6 +11,8 @@
 /// Reference: Beeson & Ames, "TRAC-IK: An Open-Source Library for Improved
 /// Solving of Generic Inverse Kinematics", 2015.
 
+#include "cartan/serial/ik/solver/detail/seeding_window.h"
+
 #include "cartan/serial/chain/joint_state.h"
 #include "cartan/serial/chain/joint_limits.h"
 #include "cartan/serial/chain/chain_concept.h"
@@ -128,8 +130,7 @@ public:
             Scalar h = halton_element<Scalar>(halton_index, bases[base_index]);
             auto lim = m_chain.limits()[static_cast<std::size_t>(j)];
             const auto bounds = cartan::detail::anchor_bounds(lim.position_min(),
-                lim.position_max(), cartan::detail::k_unbounded_angular_range_v<Scalar>,
-                m_reference[j]);
+                lim.position_max(), cartan::detail::seeding_window(m_chain, j), m_reference[j]);
             q[j] = bounds.lower + h * (bounds.upper - bounds.lower);
         }
         return q;

@@ -80,6 +80,7 @@ cartan_add_test(at_entry_convergence_test at_entry_convergence_test.cpp)
 cartan_add_test(at_entry_clamped_seed_test at_entry_clamped_seed_test.cpp)
 cartan_add_test(bobyqa_solve_policy_test bobyqa_solve_policy_test.cpp)
 cartan_add_test(slsqp_solve_policy_test slsqp_solve_policy_test.cpp)
+cartan_add_test(nlopt_perturbation_test nlopt_perturbation_test.cpp)
 cartan_add_test(lbfgsb_test lbfgsb_test.cpp)
 cartan_add_test(restart_wrapper_test restart_wrapper_test.cpp)
 cartan_add_test(abort_semantics_test abort_semantics_test.cpp)
@@ -97,6 +98,7 @@ cartan_add_test(variadic_solver_test variadic_solver_test.cpp)
 cartan_add_test(solver_factory_test solver_factory_test.cpp)
 cartan_add_test(ik_integration_test ik_integration_test.cpp)
 cartan_add_test(halton_seed_generator_test halton_seed_generator_test.cpp)
+cartan_add_test(seeding_window_test seeding_window_test.cpp)
 cartan_add_test(exhaustive_ik_runner_test exhaustive_ik_runner_test.cpp)
 cartan_add_test(static_chain_test static_chain_test.cpp)
 cartan_add_test(static_chain_ik_parity_test static_chain_ik_parity_test.cpp)
@@ -134,11 +136,12 @@ cartan_add_test(ik_sweep_test ik_sweep_test.cpp)
 cartan_add_test(ik_float_tolerance_sweep_test ik_float_tolerance_sweep_test.cpp)
 cartan_add_test(analytical_float_tolerance_sweep_test analytical_float_tolerance_sweep_test.cpp)
 
-# These two cover the NLopt solve policy, which ships as an example rather than
+# These cover the NLopt solve policy, which ships as an example rather than
 # as library surface; each compiles to an empty translation unit without it.
 if(TARGET cartan_examples::nlopt_policy)
     target_link_libraries(bobyqa_solve_policy_test PRIVATE cartan_examples::nlopt_policy)
     target_link_libraries(slsqp_solve_policy_test PRIVATE cartan_examples::nlopt_policy)
+    target_link_libraries(nlopt_perturbation_test PRIVATE cartan_examples::nlopt_policy)
 endif()
 
 # The cartan-vs-KDL FK comparison is an external-library comparison and lives in

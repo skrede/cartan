@@ -133,9 +133,7 @@ namespace detail
 /// tiebreak alone. Re-run the sweep harness when the surrounding solver code or
 /// test fixture changes; lock the winner here.
 ///
-/// The unit is turns and the sweep ran on angular joints only, so an unbounded
-/// prismatic joint receives a window of 4*pi of the chain's linear unit -- an
-/// angular magnitude wearing a length's clothing.
+/// The value is an angle and applies to angular joints only.
 template <typename Scalar>
 inline constexpr Scalar k_unbounded_angular_range_v
     = Scalar(4) * std::numbers::pi_v<Scalar>;
