@@ -15,8 +15,10 @@
 
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/generators/catch_generators.hpp>
 
 #include <cmath>
+#include <limits>
 #include <numbers>
 
 namespace spp = cartan;
@@ -205,7 +207,8 @@ TEST_CASE("DLS near-singular convergence", "[ik][dls]")
     // and the iterate is driven far below the seed error to a small bounded
     // residual rather than blowing up.
     REQUIRE(status != spp::ik_status::diverged);
-    REQUIRE(std::isfinite(stepper.condition_number()));
+    REQUIRE(stepper.condition_number().has_value());
+    REQUIRE(std::isfinite(*stepper.condition_number()));
 
     auto fk_sol = spp::testing::fk_at(chain, stepper.solution());
     auto err = (fk_sol.end_effector.inverse() * target).log();
@@ -264,7 +267,8 @@ TEST_CASE("DLS condition_number tracks proximity to singularity", "[ik][dls]")
     q_good << 0.35, -0.45, 0.75, 0.15, -0.35, 0.65;
     stepper_good.setup(chain, target, q_good, criteria);
     (void)stepper_good.step(chain, 1);
-    auto cond_good = stepper_good.condition_number();
+    REQUIRE(stepper_good.condition_number().has_value());
+    auto cond_good = *stepper_good.condition_number();
     REQUIRE(std::isfinite(cond_good));
     REQUIRE(cond_good > 0);
     REQUIRE(cond_good < 1e4);
@@ -277,10 +281,38 @@ TEST_CASE("DLS condition_number tracks proximity to singularity", "[ik][dls]")
     Eigen::Vector<double, 6> q_sing = Eigen::Vector<double, 6>::Zero();
     stepper_sing.setup(chain, target, q_sing, criteria);
     (void)stepper_sing.step(chain, 1);
-    auto cond_sing = stepper_sing.condition_number();
+    REQUIRE(stepper_sing.condition_number().has_value());
+    auto cond_sing = *stepper_sing.condition_number();
     REQUIRE(std::isfinite(cond_sing));
     REQUIRE(cond_sing > 1e6);
     REQUIRE(cond_sing > 1e3 * cond_good);
+}
+
+TEST_CASE("DLS conditioning is absent until an iteration measured it", "[ik][dls]")
+{
+    auto chain = make_ur5_like_chain();
+
+    Eigen::Vector<double, 6> q_known;
+    q_known << 0.3, -0.5, 0.8, 0.1, -0.4, 0.7;
+    auto target = spp::testing::fk_at(chain, q_known).end_effector;
+
+    spp::dls<spp::kinematic_chain<double, 6>> stepper;
+    stepper.setup(chain, target, q_known, {});
+    (void)stepper.step(chain, 1);
+    REQUIRE(stepper.converged());
+    CHECK_FALSE(stepper.condition_number().has_value());
+    CHECK_FALSE(stepper.manipulability().has_value());
+
+    Eigen::Vector<double, 6> q_near = q_known.array() + 0.05;
+    stepper.setup(chain, target, q_near, {});
+    (void)stepper.step(chain, 1);
+    CHECK(stepper.condition_number().has_value());
+    CHECK(stepper.manipulability().has_value());
+
+    q_near(0) = GENERATE(0.35, std::numeric_limits<double>::quiet_NaN());
+    stepper.setup(chain, target, q_near, {});
+    CHECK_FALSE(stepper.condition_number().has_value());
+    CHECK_FALSE(stepper.manipulability().has_value());
 }
 
 // ============================================================================

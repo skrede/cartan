@@ -19,6 +19,7 @@
 #include "cartan/serial/ik/detail/convergence.h"
 #include "cartan/serial/ik/detail/stall_detection.h"
 #include "cartan/serial/ik/detail/setup_validation.h"
+#include "cartan/serial/ik/detail/entry_convergence.h"
 #include "cartan/serial/ik/detail/limit_enforcement.h"
 #include "cartan/serial/ik/solver/detail/initialized_svd.h"
 
@@ -102,6 +103,9 @@ public:
         const Eigen::MatrixBase<Derived>& q0,
         const convergence_criteria<scalar_type>& criteria)
     {
+        m_condition_number.reset();
+        m_manipulability_value.reset();
+
         // Half of what the iteration loop below is entitled to assume; the
         // joint count recorded here is the other half, re-checked against the
         // chain step() is handed. Latching a failure into the status member is
@@ -122,8 +126,6 @@ public:
         m_iterations = 0;
         m_status = ik_status::running;
         m_error_history.clear();
-        m_condition_number = scalar_type(0);
-        m_manipulability_value = scalar_type(0);
 
         auto fk = forward_kinematics_unchecked(chain, m_q);
         auto V_b = (fk.end_effector.inverse() * m_target).log();
@@ -227,13 +229,18 @@ public:
                 ? sigma_max / sigma_min
                 : std::numeric_limits<scalar_type>::infinity();
 
-            m_manipulability_value = scalar_type(1);
+            scalar_type manipulability{1};
             for (int i = 0; i < rank; ++i)
             {
-                m_manipulability_value *= sigma(i);
+                manipulability *= sigma(i);
             }
+            m_manipulability_value = manipulability;
 
             cartan::detail::enforce_limits<LimitsPolicy>(m_q, chain);
+        }
+        if (units > 0)
+        {
+            measure_residual(chain);
         }
         return {m_status, {units, m_error_norm}};
     }
@@ -243,8 +250,9 @@ public:
     scalar_type error_norm() const { return m_error_norm; }
     int iterations() const { return m_iterations; }
     void abort() { m_status = ik_status::aborted; }
-    scalar_type condition_number() const { return m_condition_number; }
-    scalar_type manipulability() const { return m_manipulability_value; }
+    // Both describe the Jacobian the last completed step was taken with.
+    std::optional<scalar_type> condition_number() const { return m_condition_number; }
+    std::optional<scalar_type> manipulability() const { return m_manipulability_value; }
     ik_status status() const { return m_status; }
 
 private:
@@ -253,13 +261,23 @@ private:
     convergence_criteria<scalar_type> m_criteria{};
     options m_options{};
     cartan::detail::error_ring<scalar_type> m_error_history;
-    scalar_type m_manipulability_value{};
-    scalar_type m_condition_number{};
+    std::optional<scalar_type> m_manipulability_value;
+    std::optional<scalar_type> m_condition_number;
     scalar_type m_initial_error{};
     scalar_type m_error_norm{};
     int m_iterations{};
     int m_setup_joints{-1};
     ik_status m_status{ik_status::not_initialized};
+
+    // The loop leaves the residual from before its last update, which is what the
+    // stall test has to see; the other terminal statuses measured theirs at m_q.
+    void measure_residual(const Chain& chain)
+    {
+        if (m_status == ik_status::running || m_status == ik_status::stalled || m_status == ik_status::diverged)
+        {
+            m_error_norm = cartan::detail::entry_error(chain, m_target, m_q).norm();
+        }
+    }
 };
 
 }

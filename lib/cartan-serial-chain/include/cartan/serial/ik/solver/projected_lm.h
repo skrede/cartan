@@ -49,6 +49,7 @@
 #include <tuple>
 #include <limits>
 #include <utility>
+#include <concepts>
 #include <optional>
 #include <algorithm>
 #include <type_traits>
@@ -145,23 +146,18 @@ public:
     step_result<scalar_type> step(const Chain& chain, int N)
     {
         m_status = cartan::detail::chain_bound_status(m_status, m_setup_joints, chain);
-
-        // The loop below admits any status that is not converged, which a
-        // terminal setup status would pass. The predicate is load-bearing for
-        // restart-on-stall and is left alone; the failed setup returns here.
-        if (cartan::detail::is_setup_failure(m_status))
-        {
-            return {m_status, {0, m_error_norm}};
-        }
-        if (m_aborted)
-        {
-            return {ik_status::aborted, {0, m_error_norm}};
-        }
         if (auto entry = m_entry.run(chain, N, m_target, m_criteria, m_q, m_error_norm, m_status); entry)
         {
             ++m_total_iterations;
-            update_best(chain);
-            return {*entry, {1, m_error_norm}};
+            if (*entry == ik_status::converged)
+            {
+                update_best(chain, *entry);
+            }
+            else
+            {
+                restart(chain, *entry);
+            }
+            return {m_status, {1, m_error_norm}};
         }
         int units = iterate(chain, N);
         return {m_status, {units, m_error_norm}};
@@ -173,13 +169,7 @@ public:
     const position_type& solution() const { return m_best_valid ? m_best_q : m_q; }
     scalar_type error_norm() const { return m_best_valid ? m_best_error : m_error_norm; }
     int iterations() const { return m_total_iterations; }
-    // The step loop admits any non-converged status, so the latch rather than
-    // the status is what stops it; the status is set so status() agrees.
-    void abort()
-    {
-        m_aborted = true;
-        m_status = ik_status::aborted;
-    }
+    void abort() { m_status = ik_status::aborted; }
     scalar_type lambda() const { return m_lambda; }
     void set_lambda(scalar_type l) { m_lambda = l; }
     ik_status status() const { return m_status; }
@@ -193,13 +183,13 @@ private:
         m_best_error = std::numeric_limits<scalar_type>::max();
         m_best_feasible = false;
         m_best_valid = false;
-        m_aborted = false;
+        m_best_status = ik_status::not_initialized;
     }
 
     int iterate(const Chain& chain, int N)
     {
         int units = 0;
-        while (units < N && m_status != ik_status::converged)
+        while (units < N && m_status == ik_status::running)
         {
             auto inner_status = perform_lm_iteration(chain);
             ++m_total_iterations;
@@ -207,7 +197,7 @@ private:
             if (inner_status == ik_status::converged)
             {
                 m_status = ik_status::converged;
-                update_best(chain);
+                update_best(chain, ik_status::converged);
                 break;
             }
             if (inner_status != ik_status::running && !restart(chain, inner_status))
@@ -220,13 +210,15 @@ private:
 
     // A terminal attempt's final iterate is folded into the feasibility-first
     // best-so-far before it is discarded for a fresh seed. The restart itself
-    // bills nothing beyond the failing attempt's per-iteration charge.
+    // bills nothing beyond the failing attempt's per-iteration charge. Once none
+    // is left, the status and the residual become those of the retained attempt.
     bool restart(const Chain& chain, ik_status inner_status)
     {
-        update_best(chain);
+        update_best(chain, inner_status);
         if (m_restart_count >= m_options.max_restarts)
         {
-            m_status = inner_status;
+            m_status = m_best_status;
+            m_error_norm = m_best_error;
             return false;
         }
         auto q_new = halton_seed_generator<Chain>{chain, m_seed_reference}(m_restart_count);
@@ -237,8 +229,10 @@ private:
 
     // Retain the best-so-far iterate lexicographically: a feasible iterate always
     // beats an infeasible one, and among equally-feasible iterates the lower pose
-    // error wins. Uses the shared feasibility predicate.
-    void update_best(const Chain& chain)
+    // error wins. Uses the shared feasibility predicate. A converged attempt
+    // always replaces the rest: under unequal tolerances an unconverged one can
+    // have the lower total error and still miss the tighter tolerance.
+    void update_best(const Chain& chain, ik_status attempt_status)
     {
         // Rank the pose-equivalence class, not the raw iterate: canonicalize a
         // COPY into limits (m_q, the working iterate, is left untouched -- wrapping
@@ -248,6 +242,7 @@ private:
         bool feasible = cartan::detail::feasible_after_canonicalization(
             q_canon, chain, cartan::detail::default_feasibility_tol<scalar_type>());
         bool better = !m_best_valid
+            || attempt_status == ik_status::converged
             || (feasible && !m_best_feasible)
             || (feasible == m_best_feasible && m_error_norm < m_best_error);
         if (better)
@@ -255,6 +250,7 @@ private:
             m_best_q = q_canon;
             m_best_error = m_error_norm;
             m_best_feasible = feasible;
+            m_best_status = attempt_status;
             m_best_valid = true;
         }
     }
@@ -300,11 +296,6 @@ private:
 
     ik_status perform_lm_iteration(const Chain& chain)
     {
-        if (m_status != ik_status::running)
-        {
-            return m_status;
-        }
-
         auto fk = forward_kinematics_unchecked(chain, m_q);
         m_V_b = (fk.end_effector.inverse() * m_target).log();
 
@@ -340,6 +331,10 @@ private:
         }
 
         cartan::detail::enforce_limits<LimitsPolicy>(m_q, chain);
+        if constexpr (!std::same_as<LimitsPolicy, no_limits>)
+        {
+            m_error_norm = cartan::detail::entry_error(chain, m_target, m_q).norm();
+        }
         return m_status;
     }
 
@@ -627,9 +622,9 @@ private:
     int m_restart_count{};
     int m_setup_joints{-1};
     ik_status m_status{ik_status::not_initialized};
+    ik_status m_best_status{ik_status::not_initialized};
     bool m_best_feasible{false};
     bool m_best_valid{false};
-    bool m_aborted{false};
 };
 
 }

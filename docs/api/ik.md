@@ -509,14 +509,15 @@ the forward kinematics, the body twist and the tolerance test are the work, so a
 zero, and the runner's rule that a zero-unit step has spent its budget never
 sees a converged step. A runner driven one `step()` at a time and one driven by
 `solve()` therefore charge the same total under every objective. A policy's
-`iterations()` counts update steps and is not affected by this rule; `dls` and
-`projected_lm` also count a detecting pass there.
+`iterations()` counts that pass in every native policy, and so equals the units
+billed to the policy since its `setup()`.
 
 The first `step()` after `setup()` tests the seed before updating it. A seed
 already within tolerance is reported `converged` after one unit, with its
 in-box representative as the solution (a revolute joint whole turns outside its
 limits is wrapped back), or `joint_limit_hit` when its pose is reachable only
-outside the joint box. `newton_raphson`, `lbfgsb` and `projected_lm` clamp the
+outside the joint box; [`projected_lm`](#cartanprojected_lm) restarts from there
+instead. `newton_raphson`, `lbfgsb` and `projected_lm` clamp the
 seed into the box in `setup()`; they run this test on the seed as given, before
 the clamp, so a clamp cannot turn an on-target seed into a search.
 
@@ -858,6 +859,21 @@ optimization step (not post-hoc clamping). Carries a built-in
 self-restart on stall via Halton re-seed, so an outer `restart_wrapper`
 adds nothing to it.
 
+A seed already on target but reachable only outside the joint limits is one
+failed attempt: the first `step()` bills one unit for it and the solver restarts,
+so the status is `running` while a restart is left. With `max_restarts` at 0 the
+solve ends there as `joint_limit_hit`.
+
+Each attempt that ends is ranked against the one retained so far. The attempt
+that converged is always retained, so a `converged` solution meets both
+tolerances. Otherwise a feasible attempt beats an infeasible one, and among
+equally feasible attempts the lower residual wins. Once the restarts are spent,
+`status()`, `solution()`, `error_norm()` and the last `step()` result all describe
+the retained attempt. A pose reachable only outside the joint limits is therefore
+reported as a feasible attempt's own failure, such as `stalled`, with its
+residual, and not as `joint_limit_hit`, unless no attempt ended inside the
+limits.
+
 `setup()` validates `initial_lambda_factor`, `stall_threshold`,
 `divergence_factor` and `trust_region_radius`, the last even when the dogleg step
 is off.
@@ -876,6 +892,19 @@ as the smallest singular value drops below a threshold.
 
 `setup()` validates `singularity_threshold`, `lambda_max`, `stall_threshold`
 and `divergence_factor`.
+
+<!-- cartan:unbuilt kind=declaration -->
+```cpp
+std::optional<scalar_type> condition_number() const;
+std::optional<scalar_type> manipulability() const;
+```
+
+Both are empty until an iteration has measured them, so a seed already on target
+leaves them empty, and every `setup()` empties them again. They describe the
+Jacobian that the last completed step was taken with, which is not the Jacobian
+at the returned configuration. For that one, take
+`cartan::singular_values(chain, solver.solution())` and read the
+[singularity analysis](#singularity-analysis) measures off it.
 
 ### cartan::newton_raphson
 

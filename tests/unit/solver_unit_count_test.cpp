@@ -25,7 +25,6 @@
 #include <cmath>
 #include <limits>
 #include <numbers>
-#include <type_traits>
 
 namespace
 {
@@ -245,8 +244,8 @@ TEMPLATE_TEST_CASE("solver saturates units_consumed at N on unreachable target",
 // ============================================================================
 // Verifies that driving the solver directly via step(chain, 1) in a loop and
 // summing per-step metrics.units_consumed produces a total that equals
-// solver.iterations() at the end of the run, plus the pass that detected
-// convergence for the policies whose iterations() counts update steps only.
+// solver.iterations() at the end of the run, including the pass that detected
+// convergence.
 
 TEMPLATE_TEST_CASE("per-solver iterations() equals cumulative units_consumed",
     "[ik][units][block-c]",
@@ -272,9 +271,7 @@ TEMPLATE_TEST_CASE("per-solver iterations() equals cumulative units_consumed",
             break;
     }
 
-    constexpr bool counts_detecting_pass = std::is_same_v<S, dls_clamp_t> || std::is_same_v<S, projected_lm_clamp_t>;
-    const int detecting_pass = solver.status() == cartan::ik_status::converged && !counts_detecting_pass ? 1 : 0;
-    REQUIRE(sum_units == solver.iterations() + detecting_pass);
+    REQUIRE(sum_units == solver.iterations());
 }
 
 // ============================================================================

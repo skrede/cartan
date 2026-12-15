@@ -179,6 +179,7 @@ public:
                         m_q, chain, cartan::detail::default_feasibility_tol<scalar_type>())
                     ? ik_status::converged
                     : ik_status::joint_limit_hit;
+                ++m_iterations;
                 ++units;
                 break;
             }
@@ -262,12 +263,13 @@ public:
             cartan::detail::enforce_limits<LimitsPolicy>(m_q, chain);
 
             // A policy other than the default moves the iterate after the step
-            // was evaluated, and both held quantities derive from the iterate.
+            // was evaluated, and the held quantities derive from the iterate.
             // The refresh folds away with the enforcement itself under no_limits.
             if constexpr (!std::same_as<LimitsPolicy, no_limits>)
             {
                 m_fk = forward_kinematics_unchecked(chain, m_q);
                 m_V_b = (m_fk.end_effector.inverse() * m_target).log();
+                m_error_norm = m_V_b.norm();
             }
         }
         return {m_status, {units, m_error_norm}};

@@ -1,7 +1,8 @@
 /// @file at_entry_convergence_test.cpp
 /// @brief A seed that already meets the target is reported at the first step,
 ///        after one work unit, by every native policy, and every pass that
-///        detects convergence bills one unit.
+///        detects convergence bills one unit. projected_lm restarts instead when
+///        the pose is reachable only outside the box.
 ///
 /// Measured before the rule held: lm, newton_raphson and lbfgsb billed zero
 /// units for a detecting pass, so a runner driven one step at a time under
@@ -43,7 +44,8 @@ using position_t = Eigen::Vector<double, 6>;
 
 constexpr double full_turn = 2 * std::numbers::pi;
 
-using native_policies = std::tuple<cartan::lm<chain_t>, cartan::dls<chain_t>, cartan::newton_raphson<chain_t>, cartan::lbfgsb<chain_t>, cartan::projected_lm<chain_t>>;
+using single_attempt_policies = std::tuple<cartan::lm<chain_t>, cartan::dls<chain_t>, cartan::newton_raphson<chain_t>, cartan::lbfgsb<chain_t>>;
+using native_policies         = decltype(std::tuple_cat(single_attempt_policies{}, std::tuple<cartan::projected_lm<chain_t>>{}));
 
 chain_t box_chain()
 {
@@ -121,17 +123,19 @@ TEMPLATE_LIST_TEST_CASE("A seed on target a full turn outside the box converges 
     auto stepped = first_step(policy, chain, turned_seed(), on_target_q());
     CHECK(stepped.status == cartan::ik_status::converged);
     CHECK(stepped.metrics.units_consumed == 1);
+    CHECK(policy.iterations() == 1);
     CHECK((policy.solution() - on_target_q()).norm() < 1e-12);
     CHECK(inside_box(policy.solution(), chain));
 }
 
-TEMPLATE_LIST_TEST_CASE("A seed on target reachable only outside the box reports the joint limit", "[ik][at-entry]", native_policies)
+TEMPLATE_LIST_TEST_CASE("A seed on target reachable only outside the box reports the joint limit", "[ik][at-entry]", single_attempt_policies)
 {
     auto chain = narrowed_chain();
     TestType policy;
     auto stepped = first_step(policy, chain, outside_only_q(), outside_only_q());
     CHECK(stepped.status == cartan::ik_status::joint_limit_hit);
     CHECK(stepped.metrics.units_consumed == 1);
+    CHECK(policy.iterations() == 1);
 }
 
 TEMPLATE_LIST_TEST_CASE("Through the runner an on-target seed is a success with its in-box representative", "[ik][at-entry][runner]", native_policies)

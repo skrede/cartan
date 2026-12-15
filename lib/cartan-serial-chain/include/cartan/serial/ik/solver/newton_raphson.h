@@ -33,6 +33,7 @@
 #include <tuple>
 #include <vector>
 #include <utility>
+#include <concepts>
 #include <optional>
 #include <algorithm>
 
@@ -120,6 +121,7 @@ public:
         m_status = cartan::detail::chain_bound_status(m_status, m_setup_joints, chain);
         if (auto entry = m_entry.run(chain, N, m_target, m_criteria, m_q, m_error_norm, m_status); entry)
         {
+            ++m_iterations;
             return {*entry, {1, m_error_norm}};
         }
         int units = 0;
@@ -185,7 +187,18 @@ private:
             m_options.stall_window, m_options.stall_threshold, m_options.divergence_factor);
         if (m_status == ik_status::running)
         {
-            cartan::detail::enforce_limits<LimitsPolicy>(m_q, chain);
+            enforce_limits(chain);
+        }
+    }
+
+    // The line search keeps the iterate inside the box, so only a policy that
+    // moves it further leaves the residual measured there behind.
+    void enforce_limits(const Chain& chain)
+    {
+        cartan::detail::enforce_limits<LimitsPolicy>(m_q, chain);
+        if constexpr (!std::same_as<LimitsPolicy, no_limits> && !std::same_as<LimitsPolicy, clamp_limits>)
+        {
+            m_error_norm = cartan::detail::entry_error(chain, m_target, m_q).norm();
         }
     }
 
@@ -196,6 +209,7 @@ private:
     {
         if (cartan::detail::is_converged_unweighted(body_error, m_criteria))
         {
+            ++m_iterations;
             return ik_status::converged;
         }
         if (++m_iterations >= m_criteria.max_iterations_per_attempt)

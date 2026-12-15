@@ -37,6 +37,7 @@
 #include <tuple>
 #include <vector>
 #include <utility>
+#include <concepts>
 #include <optional>
 #include <algorithm>
 
@@ -136,6 +137,7 @@ public:
         m_status = cartan::detail::chain_bound_status(m_status, m_setup_joints, chain);
         if (auto entry = m_entry.run(chain, N, m_target, m_criteria, m_q, m_error_norm, m_status); entry)
         {
+            ++m_iterations;
             return {*entry, {1, m_error_norm}};
         }
         int units = 0;
@@ -143,6 +145,10 @@ public:
         {
             ++units;
             iterate(chain);
+        }
+        if (units > 0)
+        {
+            measure_residual(chain);
         }
         return {m_status, {units, m_error_norm}};
     }
@@ -177,6 +183,7 @@ private:
         m_body_error = result.info.body_error;
         m_weighted_error = result.info.weighted_error;
         m_error_norm = result.info.body_error.norm();
+        m_stall_error = m_error_norm;
         m_initial_error = m_error_norm;
         m_s_history.clear();
         m_y_history.clear();
@@ -208,6 +215,20 @@ private:
         cartan::detail::enforce_limits<LimitsPolicy>(m_q, chain);
     }
 
+    // The line search keeps the iterate inside the box, so only a policy that
+    // moves it further leaves the residual measured there behind.
+    void measure_residual(const Chain& chain)
+    {
+        m_error_norm = m_stall_error;
+        if constexpr (!std::same_as<LimitsPolicy, no_limits> && !std::same_as<LimitsPolicy, clamp_limits>)
+        {
+            if (m_status != ik_status::converged)
+            {
+                m_error_norm = cartan::detail::entry_error(chain, m_target, m_q).norm();
+            }
+        }
+    }
+
     // Raw (unweighted) stopping test: error_weight biases the objective and
     // step, but the convergence tolerance is checked on the unweighted body
     // error so it matches every other solver's gate.
@@ -215,6 +236,7 @@ private:
     {
         if (cartan::detail::is_converged_unweighted(m_body_error, m_criteria))
         {
+            ++m_iterations;
             return ik_status::converged;
         }
         if (++m_iterations >= m_criteria.max_iterations_per_attempt)
@@ -272,7 +294,7 @@ private:
                 m_gradient = result.gradient;
                 m_body_error = result.info.body_error;
                 m_weighted_error = result.info.weighted_error;
-                m_error_norm = result.info.body_error.norm();
+                m_stall_error = result.info.body_error.norm();
                 return true;
             }
 
@@ -340,7 +362,7 @@ private:
     void update_stall_detection()
     {
         auto stall_result = cartan::detail::check_stall_divergence(
-            m_error_history, m_error_norm, m_initial_error,
+            m_error_history, m_stall_error, m_initial_error,
             m_options.stall_window, m_options.stall_threshold,
             m_options.divergence_factor);
         if (stall_result != ik_status::running)
@@ -365,6 +387,9 @@ private:
     std::vector<position_type> m_y_history;
     std::vector<scalar_type> m_rho_history;
     scalar_type m_initial_error{};
+    // Held apart from the reported residual: an iteration that measures nothing
+    // feeds the stall test the last line search's value again.
+    scalar_type m_stall_error{};
     scalar_type m_error_norm{};
     scalar_type m_f{};
     scalar_type m_gamma{scalar_type(1)};

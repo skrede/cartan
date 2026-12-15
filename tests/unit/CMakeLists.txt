@@ -63,6 +63,7 @@ if (CARTAN_RUN_BITWISE_GOLDEN)
     target_compile_definitions(projected_lm_bit_identity_test PRIVATE CARTAN_RUN_BITWISE_GOLDEN)
     target_compile_definitions(lm_bit_identity_test PRIVATE CARTAN_RUN_BITWISE_GOLDEN)
 endif ()
+cartan_add_test(projected_lm_retention_test projected_lm_retention_test.cpp)
 cartan_add_test(projected_lm_alloc_free_test projected_lm_alloc_free_test.cpp)
 # The global operator new/delete counter and Eigen's process-global no-malloc
 # flag are shared per process, so this test must not run concurrently with any
@@ -78,6 +79,7 @@ cartan_add_test(composite_tolerance_refusal_test composite_tolerance_refusal_tes
 cartan_add_test(error_weight_refusal_test error_weight_refusal_test.cpp)
 cartan_add_test(at_entry_convergence_test at_entry_convergence_test.cpp)
 cartan_add_test(at_entry_clamped_seed_test at_entry_clamped_seed_test.cpp)
+cartan_add_test(policy_residual_test policy_residual_test.cpp)
 cartan_add_test(bobyqa_solve_policy_test bobyqa_solve_policy_test.cpp)
 cartan_add_test(slsqp_solve_policy_test slsqp_solve_policy_test.cpp)
 cartan_add_test(nlopt_perturbation_test nlopt_perturbation_test.cpp)

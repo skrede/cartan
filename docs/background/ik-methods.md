@@ -135,7 +135,7 @@ dls<Chain, LimitsPolicy>
 
 - **Setup:** `setup(chain, target, q0, criteria)` -- initializes with chain, target pose, seed, and convergence criteria
 - **Step:** `step(chain, n)` -- advances up to `n` work units of Newton-Raphson iteration with adaptive DLS damping, returning a `step_result`
-- **Diagnostics:** `condition_number()`, `manipulability()` -- monitor proximity to singularities
+- **Diagnostics:** `condition_number()`, `manipulability()` -- optional values that monitor proximity to singularities: empty until an iteration has measured them, and describing the Jacobian of the last completed step, not the one at `solution()`
 
 ## Levenberg-Marquardt (LM)
 
