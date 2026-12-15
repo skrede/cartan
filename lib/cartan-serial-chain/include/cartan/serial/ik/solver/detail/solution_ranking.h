@@ -5,70 +5,64 @@
 
 #include "cartan/serial/ik/ik_result.h"
 
-#include "cartan/serial/chain/joint_state.h"
+#include "cartan/serial/ik/detail/joint_distance.h"
+
 #include "cartan/serial/chain/chain_concept.h"
 
+#include <cmath>
 #include <vector>
 #include <cstddef>
+#include <numeric>
+#include <utility>
 #include <algorithm>
 
 namespace cartan::detail
 {
 
+/// Distance from the middle of the joint box, over the joints with two finite
+/// bounds: the others have no middle, and a chain without any ties everywhere.
 template <chain Chain>
-typename joint_state<typename Chain::scalar_type, Chain::joints>::position_type mid_range(const Chain& chain)
+typename Chain::scalar_type mid_range_distance(
+    const Chain& chain,
+    const configuration<Chain>& q,
+    typename Chain::scalar_type length)
 {
-    using scalar_type = typename Chain::scalar_type;
-    typename joint_state<scalar_type, Chain::joints>::position_type mid;
-    int n = chain.num_joints();
-    if constexpr (Chain::joints == dynamic)
-        mid.resize(n);
-    for (int j = 0; j < n; ++j)
+    configuration<Chain> displacement = configuration<Chain>::Zero(chain.num_joints());
+    for (int j = 0; j < chain.num_joints(); ++j)
     {
-        auto lim = chain.limits()[static_cast<std::size_t>(j)];
-        mid[j] = (lim.position_min() + lim.position_max()) / scalar_type(2);
+        const auto& limit = chain.limits()[static_cast<std::size_t>(j)];
+        if (std::isfinite(limit.position_min()) && std::isfinite(limit.position_max()))
+        {
+            const auto middle = std::midpoint(limit.position_min(), limit.position_max());
+            displacement(j) = (q(j) - middle) / displacement_divisor(chain, j, length);
+        }
     }
-    return mid;
-}
-
-template <typename Solutions, typename Position>
-void sort_by_distance_to(Solutions& solutions, const Position& reference)
-{
-    std::ranges::sort(solutions, [&](const auto& a, const auto& b)
-    {
-        return (a.solution.position - reference).norm()
-             < (b.solution.position - reference).norm();
-    });
-}
-
-template <typename Solutions>
-void sort_by_error(Solutions& solutions)
-{
-    std::ranges::sort(solutions, [](const auto& a, const auto& b) { return a.final_error_norm < b.final_error_norm; });
+    return displacement.norm();
 }
 
 template <chain Chain>
 void rank_solutions(
     std::vector<ik_result<typename Chain::scalar_type, Chain::joints>>& solutions,
-    const typename joint_state<typename Chain::scalar_type, Chain::joints>::position_type& seed,
+    const configuration<Chain>& seed,
     const Chain& chain,
-    ranking_strategy strategy)
+    ranking_strategy strategy,
+    typename Chain::scalar_type length)
 {
-    if (solutions.size() < 2)
-        return;
+    const auto to_seed = [&](const auto& found) { return joint_distance(chain, found.solution.position, seed, length); };
+    const auto to_middle = [&](const auto& found) { return std::pair(mid_range_distance(chain, found.solution.position, length), to_seed(found)); };
 
     switch (strategy)
     {
         case ranking_strategy::distance_to_seed:
-            sort_by_distance_to(solutions, seed);
+            std::ranges::stable_sort(solutions, {}, to_seed);
             break;
 
         case ranking_strategy::min_error:
-            sort_by_error(solutions);
+            std::ranges::stable_sort(solutions, {}, [](const auto& found) { return found.final_error_norm; });
             break;
 
         case ranking_strategy::mid_range:
-            sort_by_distance_to(solutions, mid_range(chain));
+            std::ranges::stable_sort(solutions, {}, to_middle);
             break;
     }
 }

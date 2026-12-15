@@ -62,7 +62,7 @@ constexpr const char* message(ik_status status)
     case ik_status::non_finite_input:
         return "Seed, target, error weight, tolerance or solver option contains a NaN or infinite value";
     case ik_status::unsupported_configuration:
-        return "Selection objective is not defined for this chain or characteristic length";
+        return "Characteristic length is zero, negative or not finite";
     case ik_status::invalid_tolerance:
         return "A tolerance, error weight or solver option is negative";
     }
@@ -72,9 +72,10 @@ constexpr const char* message(ik_status status)
 /// Objective for the IK solve -- controls secondary optimization.
 ///
 /// `min_error_norm` ranks on the pose residual and `min_joint_distance` on the
-/// displacement from the seed configuration; the two Jacobian measures rank on
-/// the singular values of the body Jacobian normalized by the characteristic
-/// length. Each definition lives once, in detail/selection_metrics.h.
+/// displacement from the seed configuration, taken the short way round a revolute
+/// joint with no bounds; the two Jacobian measures rank on the singular values of
+/// the body Jacobian normalized by the characteristic length. Each definition
+/// lives once, in detail/selection_metrics.h.
 enum class ik_objective
 {
     speed,
@@ -126,7 +127,7 @@ constexpr const char* message(ik_failure failure)
     case ik_failure::non_finite_input:
         return "Seed, target, error weight, tolerance or solver option contains a NaN or infinite value";
     case ik_failure::unsupported_configuration:
-        return "Selection objective is not defined for this chain or characteristic length";
+        return "Characteristic length is zero, negative or not finite";
     case ik_failure::invalid_tolerance:
         return "A tolerance, error weight or solver option is negative";
     }
@@ -239,10 +240,12 @@ struct step_result
 ///
 /// `characteristic_length` is in the chain's linear unit and divides the body
 /// Jacobian's linear rows before the decomposition the two Jacobian objectives
-/// rank on, so those rows are commensurable with the angular ones. It applies
-/// to those objectives alone and is not a library-wide scale. The default of
-/// one reproduces the unnormalized arithmetic exactly, which states the unit
-/// scale the measures always assumed rather than changing any ranking.
+/// rank on, so those rows are commensurable with the angular ones. On a chain
+/// mixing revolute and prismatic joints it also divides the prismatic
+/// displacement `min_joint_distance` ranks on. It is not a library-wide scale.
+/// The default of one reproduces the unnormalized arithmetic exactly, which
+/// states the unit scale the measures always assumed rather than changing any
+/// ranking.
 template <typename Scalar = double>
 struct solver_options
 {

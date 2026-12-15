@@ -249,8 +249,7 @@ TEST_CASE("a characteristic length that cannot divide is refused", "[ik][diagnos
     {
         CAPTURE(good);
         CHECK(spp::singular_values(chain, q, good).has_value());
-        CHECK_FALSE(spp::detail::selection_admissibility(
-            spp::ik_objective::max_manipulability, chain, good));
+        CHECK_FALSE(spp::detail::characteristic_length_refusal(good));
     }
 }
 

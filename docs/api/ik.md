@@ -449,9 +449,24 @@ displacement from the seed configuration, max manipulability
 Each objective has one definition, read by both the single-policy and the
 racing selection paths. The two Jacobian measures divide the body Jacobian's
 linear rows by `solver_options::characteristic_length` before the
-decomposition, so the singular values are commensurable. `min_joint_distance`
-measures a Euclidean displacement, so it is refused on a chain mixing revolute
-and prismatic joints, where the components carry different units.
+decomposition, so the singular values are commensurable.
+
+`min_joint_distance` ranks on the joint distance: the Euclidean norm of the
+displacement from the seed, with two rules.
+
+- A joint wraps when it is a zero-pitch revolute joint and both of its position
+  bounds are infinite. Its displacement is taken the short way round, so 3.1 and
+  -3.1 rad are 0.083 rad apart. A joint with a finite bound on either side does
+  not wrap, even where its range spans several turns, because a full turn there is
+  a motion the joint has to make; neither does a helical joint, whose pose changes
+  with every turn.
+- On a chain mixing revolute and prismatic joints, each prismatic displacement is
+  divided by `solver_options::characteristic_length`. On a chain with only one
+  of the two, nothing is scaled.
+
+Under `min_joint_distance` the returned configuration is the turn nearest the
+seed on each wrapping joint, so its distance from the seed is the reported
+metric. Every other objective returns the angle the solver converged at.
 
 The winning candidate's metric is reported on `ik_result::selection_metric`
 together with the objective it was computed under. Under `speed` nothing is
@@ -481,9 +496,9 @@ constexpr const char* message(ik_failure failure);
 Failure reason reported in `ik_error`. The last five name a solve that was
 refused before it ran: `solve()` without a preceding `setup()`, a seed that is
 not a vector of the chain's joint count, a seed, target, error weight, tolerance
-or solver option holding a NaN or an infinity, a selection objective the chain or the
-characteristic length leaves undefined, and a negative tolerance, error weight or
-solver option.
+or solver option holding a NaN or an infinity, a characteristic length that is
+zero, negative or not finite (`unsupported_configuration`), and a negative tolerance,
+error weight or solver option.
 
 `message()` returns a static diagnostic string; it allocates nothing.
 
@@ -552,14 +567,17 @@ struct solver_options
 
 Controls multi-policy racing behavior: the racing objective, the Halton seed
 offset for reproducible secondary-policy seeding, and the characteristic length
-the two Jacobian objectives normalize by. The total work budget lives on
+the selection objectives normalize by. The total work budget lives on
 `convergence_criteria::max_total_work_units` and bounds the racing loop as well.
 
 `characteristic_length` is in the chain's linear unit and applies to the
-selection objectives alone; it is not a library-wide scale. Its default of one
-reproduces the unnormalized arithmetic exactly, so it states the unit scale
-those measures always assumed rather than changing any ranking. A zero,
-negative or non-finite value is refused at `setup()`.
+selection objectives alone; it is not a library-wide scale. It divides the
+Jacobian's linear rows under `max_manipulability` and `max_isotropy`, and the
+prismatic displacements under `min_joint_distance` on a chain mixing revolute and
+prismatic joints. The default of one leaves both unscaled, so on a mixed chain it
+weighs one radian against one linear unit of the chain. A zero, negative or
+non-finite value is refused at `setup()` as `unsupported_configuration`, whatever
+the objective.
 
 ### ik_result
 
@@ -1002,15 +1020,24 @@ struct exhaustive_options
     int max_restarts{100};
     Scalar dedup_tolerance{Scalar(1e-3)};
     ranking_strategy ranking{ranking_strategy::distance_to_seed};
+    Scalar characteristic_length{Scalar(1)};
 };
 ```
 
 - `max_restarts` — Halton-seed restart budget.
-- `dedup_tolerance` — joint-space distance threshold for deduplication.
+- `dedup_tolerance` — a solution closer than this to one already kept is dropped,
+  by the joint distance [`min_joint_distance`](#ik_objective) ranks on. Solutions
+  whole turns apart on a wrapping joint are therefore one solution. On a chain
+  mixing revolute and prismatic joints the tolerance is in radians and in prismatic
+  travel divided by `characteristic_length`.
   `solve()` refuses a NaN or infinite value as `non_finite_input` and a negative
   one as `invalid_tolerance`. Zero is legal and keeps every validated solution,
   since no distance is below it.
 - `ranking` — how to order the deduplicated solutions.
+- `characteristic_length` — in the chain's linear unit; divides prismatic
+  displacement on a chain mixing revolute and prismatic joints, in the
+  deduplication and in the distance rankings. `solve()` refuses a zero, negative or
+  non-finite value as `unsupported_configuration`.
 
 ### exhaustive_result
 
@@ -1029,12 +1056,17 @@ struct exhaustive_result
 
 `failure` is engaged only when the enumeration was refused before it could run:
 a NaN, infinite or negative tolerance in the criteria or in `dedup_tolerance`, a
-seed of the wrong length, or a nonfinite seed or target. Tolerances are checked
+zero, negative or non-finite `characteristic_length`, a seed of the wrong length,
+or a nonfinite seed or target. Tolerances and the length are checked
 before the first restart, so a refused one reports `restarts_attempted` 0; a
 refused seed or target is found at the first restart and reports 1. The runner
 returns at once in either case rather than working through the remaining seeds.
 An enumeration that ran and found nothing reports an empty `solutions` with no
 `failure`, which is a different answer.
+
+Each solution is returned at the turn nearest the caller's seed on every joint that
+wraps, under every ranking, so the configurations match the distances they are
+ranked by.
 
 ### ranking_strategy
 
@@ -1050,9 +1082,13 @@ enum class ranking_strategy
 
 Sorts the deduplicated `solutions`:
 
-- `distance_to_seed` — nearest-first by joint-space distance to the seed.
+- `distance_to_seed` — nearest first by the joint distance to the seed.
 - `min_error` — lowest residual error first.
-- `mid_range` — distance from joint-limit midpoints first.
+- `mid_range` — nearest first to the middle of the joint limits, over the joints with
+  two finite bounds. Equal distances are ordered by the joint distance to the seed,
+  which decides alone on a chain where no joint has two finite bounds.
+
+Solutions that still tie keep the order in which the restarts found them.
 
 ## Validation
 

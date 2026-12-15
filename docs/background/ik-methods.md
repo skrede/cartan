@@ -252,7 +252,7 @@ Every solve policy reports status via `ik_status`:
 | `joint_limit_hit` | Converged pose is reachable only outside the joint limits |
 | `aborted` | The caller aborted the solve |
 | `not_initialized`, `dimension_mismatch`, `non_finite_input` | `setup()` was not called, or refused its arguments |
-| `unsupported_configuration` | The selection objective cannot be ranked on this chain |
+| `unsupported_configuration` | The characteristic length is zero, negative or not finite |
 
 ## Cartan's Tick-Based Architecture
 

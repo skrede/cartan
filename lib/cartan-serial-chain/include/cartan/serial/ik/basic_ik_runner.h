@@ -245,7 +245,7 @@ private:
         {
             return refused;
         }
-        return cartan::detail::selection_admissibility(m_objective, chain, m_length);
+        return cartan::detail::characteristic_length_refusal(m_length);
     }
 
     /// The single owner of the work-unit accumulator and of the total-budget
@@ -332,7 +332,7 @@ private:
     step_result<scalar_type> single_converged(const step_result<scalar_type>& inner)
     {
         auto& policy = std::get<0>(m_policies);
-        position_type q = policy.solution();
+        position_type q = returned_turn(policy.solution());
         m_found_convergence = true;
         const scalar_type err = policy.error_norm();
 
@@ -403,11 +403,12 @@ private:
         requires (sizeof...(Policies) > 1)
     {
         auto& policy = std::get<I>(m_policies);
+        const position_type q = converged ? returned_turn(policy.solution()) : policy.solution();
         m_parked[I] = true;
         m_results[I].emplace(parked_result{
-            .q = policy.solution(),
+            .q = q,
             .error_norm = policy.error_norm(),
-            .metric = converged ? candidate_metric(policy.solution(), policy.error_norm()) : std::nullopt,
+            .metric = converged ? candidate_metric(q, policy.error_norm()) : std::nullopt,
             .iterations = policy.iterations(),
             .converged = converged
         });
@@ -468,6 +469,13 @@ private:
         auto seed = halton_seed_generator<chain_type>{chain, m_reference_q}(
             static_cast<int>(policy_index + halton_seed_offset));
         std::get<I>(m_policies).setup(chain, target, seed, criteria);
+    }
+
+    /// `min_joint_distance` measures to the turn nearest the seed, so that is the
+    /// turn it returns.
+    position_type returned_turn(const position_type& q) const
+    {
+        return m_objective == ik_objective::min_joint_distance ? detail::nearest_turn(m_chain->get(), q, m_reference_q) : q;
     }
 
     std::optional<scalar_type> candidate_metric(const position_type& q, scalar_type error_norm) const

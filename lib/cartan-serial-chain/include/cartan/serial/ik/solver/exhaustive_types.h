@@ -25,13 +25,15 @@ struct exhaustive_options
     int max_restarts{100};
     Scalar dedup_tolerance{Scalar(1e-3)};
     ranking_strategy ranking{ranking_strategy::distance_to_seed};
+    Scalar characteristic_length{Scalar(1)};
 };
 
 /// `failure` is engaged only when the enumeration was refused before it could
-/// run -- a NaN, infinite or negative tolerance, a seed of the wrong length, or
-/// a nonfinite seed or target. An enumeration that ran and found nothing
-/// reports an empty `solutions` with no failure, which is a different answer
-/// and must not read as the same one.
+/// run -- a NaN, infinite or negative tolerance, a characteristic length that is
+/// not positive and finite, a seed of the wrong length, or a nonfinite seed or
+/// target. An enumeration that ran and found nothing reports an empty
+/// `solutions` with no failure, which is a different answer and must not read as
+/// the same one.
 template <typename Scalar = double, int N = dynamic>
 struct exhaustive_result
 {

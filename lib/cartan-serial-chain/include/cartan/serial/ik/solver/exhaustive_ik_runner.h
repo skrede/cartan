@@ -10,7 +10,9 @@
 #include "cartan/serial/ik/ik_validation.h"
 
 #include "cartan/serial/ik/concepts/solve_concept.h"
+#include "cartan/serial/ik/detail/joint_distance.h"
 #include "cartan/serial/ik/detail/setup_validation.h"
+#include "cartan/serial/ik/detail/selection_metrics.h"
 #include "cartan/serial/ik/detail/criteria_validation.h"
 
 #include "cartan/serial/ik/solver/detail/solution_ranking.h"
@@ -50,7 +52,10 @@ public:
         const exhaustive_options<scalar_type>& options = {})
     {
         exhaustive_result<scalar_type, joints> result{};
-        if (auto refused = detail::tolerance_refusal<scalar_type>(criteria, {options.dedup_tolerance}))
+        auto refused = detail::tolerance_refusal<scalar_type>(criteria, {options.dedup_tolerance});
+        if (!refused)
+            refused = detail::characteristic_length_refusal(options.characteristic_length);
+        if (refused)
         {
             result.failure = detail::failure_reason_for(*refused);
             return result;
@@ -79,8 +84,10 @@ private:
             return;
 
         result.solutions_before_dedup = static_cast<int>(validated.size());
-        result.solutions = deduplicated(std::move(validated), options.dedup_tolerance);
-        detail::rank_solutions(result.solutions, seed, chain, options.ranking);
+        result.solutions = deduplicated(std::move(validated), chain, options.dedup_tolerance, options.characteristic_length);
+        for (auto& kept : result.solutions)
+            kept.solution.position = detail::nearest_turn(chain, kept.solution.position, seed);
+        detail::rank_solutions(result.solutions, seed, chain, options.ranking, options.characteristic_length);
     }
 
     static solution_list run_restarts(const Chain& chain, const se3<scalar_type>& target, const position_type& seed,
@@ -140,12 +147,12 @@ private:
     }
 
     // O(n^2) dedup: keep first-encountered per cluster
-    static solution_list deduplicated(solution_list validated, scalar_type tolerance)
+    static solution_list deduplicated(solution_list validated, const Chain& chain, scalar_type tolerance, scalar_type length)
     {
         solution_list kept;
         for (auto& candidate : validated)
         {
-            auto duplicates = [&](const auto& k) { return (candidate.solution.position - k.solution.position).norm() < tolerance; };
+            auto duplicates = [&](const auto& k) { return detail::joint_distance(chain, candidate.solution.position, k.solution.position, length) < tolerance; };
             if (std::ranges::none_of(kept, duplicates))
                 kept.push_back(std::move(candidate));
         }

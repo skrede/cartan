@@ -1,9 +1,11 @@
+#include "../support/scripted_policy.h"
 #include "../support/joint_limits_helpers.h"
 
 #include <cartan/serial/ik/solvers.h>
 #include <cartan/serial/ik/ik_status.h>
 #include <cartan/serial/ik/solver/lm.h>
 #include <cartan/serial/ik/basic_ik_runner.h>
+#include <cartan/serial/ik/detail/joint_distance.h>
 #include <cartan/serial/ik/detail/selection_metrics.h>
 
 #include <cartan/lie/se3.h>
@@ -65,6 +67,14 @@ static chain3 make_planar_3r_chain()
     auto home = spp::se3<double>(spp::so3<double>::identity(), home_trans);
     auto lim = wide();
     return chain3(home, {s1, s2, s3}, {lim, lim, lim});
+}
+
+static chain_dyn make_mixed_chain()
+{
+    auto revolute = spp::screw_axis<double>::revolute({0, 0, 1}, {0, 0, 0});
+    auto prismatic = spp::screw_axis<double>::prismatic({0, 0, 1});
+    auto lim = wide();
+    return chain_dyn(spp::se3<double>::identity(), {revolute, prismatic}, {lim, lim});
 }
 
 static vec6 joints(double a, double b, double c, double d, double e, double f)
@@ -352,46 +362,59 @@ TEST_CASE("setup refuses an unrankable objective and reports it", "[ik][selectio
 
 TEST_CASE("setup refuses a characteristic length it cannot divide by", "[ik][selection]")
 {
-    auto chain = make_ur5_like_chain();
-
     for (double length : {0.0, -1.0, std::numeric_limits<double>::infinity(),
                           std::numeric_limits<double>::quiet_NaN()})
     {
-        REQUIRE(spp::detail::selection_admissibility(
-            spp::ik_objective::max_manipulability, chain, length)
+        REQUIRE(spp::detail::characteristic_length_refusal(length)
             == spp::ik_status::unsupported_configuration);
     }
 
-    REQUIRE_FALSE(spp::detail::selection_admissibility(
-        spp::ik_objective::max_manipulability, chain, 1.0));
+    REQUIRE_FALSE(spp::detail::characteristic_length_refusal(1.0));
 }
 
-// A joint-space displacement over a chain mixing revolute and prismatic joints
-// would add radians to metres. The refusal is on that mixture and not on the
-// coarser joint_kind classification, which calls a non-principal revolute axis
-// `general` and would refuse a chain that is entirely in radians.
-TEST_CASE("joint displacement is refused only on a revolute-prismatic mixture", "[ik][selection]")
+// Scaling follows the mixture and not the coarser joint_kind classification,
+// which calls a non-principal revolute axis `general`.
+TEST_CASE("only a revolute-prismatic mixture has two units to reconcile", "[ik][selection]")
 {
     auto revolute = spp::screw_axis<double>::revolute({0, 0, 1}, {0, 0, 0});
     auto skew = spp::screw_axis<double>::revolute(
         spp::vector3<double>(1, 1, 1).normalized(), {0, 0, 0.2});
-    auto prismatic = spp::screw_axis<double>::prismatic({0, 0, 1});
     auto lim = wide();
-    auto home = spp::se3<double>::identity();
+    chain_dyn skewed(spp::se3<double>::identity(), {revolute, skew}, {lim, lim});
 
-    chain_dyn mixed(home, {revolute, prismatic}, {lim, lim});
-    chain_dyn skewed(home, {revolute, skew}, {lim, lim});
-
-    REQUIRE(spp::detail::mixes_revolute_and_prismatic(mixed));
+    REQUIRE(spp::detail::mixes_revolute_and_prismatic(make_mixed_chain()));
     REQUIRE_FALSE(spp::detail::mixes_revolute_and_prismatic(skewed));
+}
 
-    REQUIRE(spp::detail::selection_admissibility(
-        spp::ik_objective::min_joint_distance, mixed, 1.0)
-        == spp::ik_status::unsupported_configuration);
-    REQUIRE_FALSE(spp::detail::selection_admissibility(
-        spp::ik_objective::min_joint_distance, skewed, 1.0));
-    REQUIRE_FALSE(spp::detail::selection_admissibility(
-        spp::ik_objective::min_error_norm, mixed, 1.0));
+TEST_CASE("the length decides which joint displacement is nearer on a mixed chain", "[ik][selection]")
+{
+    using policy = spp::testing::scripted_policy<chain_dyn>;
+
+    const auto chain = make_mixed_chain();
+    const auto seed = Eigen::Vector2d(0.1, 0.2);
+    const auto turned = Eigen::Vector2d(1.1, 0.3);
+    const auto extended = Eigen::Vector2d(0.2, 0.7);
+
+    const auto select = [&](double length)
+    {
+        spp::basic_ik_runner solver{
+            policy({{spp::ik_status::converged, turned, 1e-9, 1}}),
+            policy({{spp::ik_status::converged, extended, 1e-9, 1}})};
+        solver.setup(chain, spp::se3<double>::identity(), seed, {},
+            {.objective = spp::ik_objective::min_joint_distance, .characteristic_length = length});
+        REQUIRE(solver.status() == spp::ik_status::running);
+        auto result = solver.solve();
+        REQUIRE(result.has_value());
+        return *result;
+    };
+
+    const auto at_tenth = select(0.1);
+    CHECK(at_tenth.solution.position == turned);
+    CHECK(at_tenth.selection_metric.value() == Approx(std::hypot(1.0, 0.1 / 0.1)));
+
+    const auto at_ten = select(10.0);
+    CHECK(at_ten.solution.position == extended);
+    CHECK(at_ten.selection_metric.value() == Approx(std::hypot(0.1, 0.5 / 10.0)));
 }
 
 // ============================================================================

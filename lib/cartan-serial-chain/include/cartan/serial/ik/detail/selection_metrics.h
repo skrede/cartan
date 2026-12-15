@@ -7,6 +7,8 @@
 /// The single-policy and the racing selection paths both read this, so the two
 /// answer the same question the same way.
 
+#include "cartan/serial/ik/detail/joint_distance.h"
+
 #include "cartan/serial/ik/ik_status.h"
 
 #include "cartan/serial/fk/singularity_analysis.h"
@@ -22,38 +24,12 @@ constexpr bool maximizes(ik_objective objective)
         || objective == ik_objective::max_isotropy;
 }
 
-template <typename Chain>
-bool mixes_revolute_and_prismatic(const Chain& chain)
-{
-    bool revolute = false;
-    bool prismatic = false;
-    for (int i = 0; i < chain.num_joints(); ++i)
-    {
-        (chain.axis(i).is_revolute() ? revolute : prismatic) = true;
-    }
-    return revolute && prismatic;
-}
-
-/// The combinations a selection cannot answer, reported so setup can refuse
-/// them rather than rank on a fabricated number.
-///
-/// A joint-space displacement over a chain mixing revolute and prismatic
-/// joints would add radians to metres; the scale that would make them
-/// commensurable is a caller's to state and not this library's to assume, so
-/// the combination is refused instead. The characteristic length is tested by
-/// the same predicate the analysis surface divides through, so a length this
-/// admits cannot be one that surface then refuses.
-template <typename Chain, typename Scalar>
-std::optional<ik_status> selection_admissibility(
-    ik_objective objective,
-    const Chain& chain,
-    Scalar length)
+/// The Jacobian measures and the joint distance both divide by the length, so
+/// the two runners refuse the same values.
+template <typename Scalar>
+std::optional<ik_status> characteristic_length_refusal(Scalar length)
 {
     if (!is_valid_characteristic_length(length))
-    {
-        return ik_status::unsupported_configuration;
-    }
-    if (objective == ik_objective::min_joint_distance && mixes_revolute_and_prismatic(chain))
     {
         return ik_status::unsupported_configuration;
     }
@@ -105,7 +81,7 @@ std::optional<typename Chain::scalar_type> selection_metric(
     case ik_objective::min_error_norm:
         return error_norm;
     case ik_objective::min_joint_distance:
-        return (q - reference).norm();
+        return joint_distance(chain, q, reference, length);
     case ik_objective::max_manipulability:
     case ik_objective::max_isotropy:
         return jacobian_metric(objective, chain, q, length);

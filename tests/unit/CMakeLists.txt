@@ -102,6 +102,7 @@ cartan_add_test(ik_integration_test ik_integration_test.cpp)
 cartan_add_test(halton_seed_generator_test halton_seed_generator_test.cpp)
 cartan_add_test(seeding_window_test seeding_window_test.cpp)
 cartan_add_test(exhaustive_ik_runner_test exhaustive_ik_runner_test.cpp)
+cartan_add_test(exhaustive_topology_test exhaustive_topology_test.cpp)
 cartan_add_test(static_chain_test static_chain_test.cpp)
 cartan_add_test(static_chain_ik_parity_test static_chain_ik_parity_test.cpp)
 cartan_add_test(specialized_fk_jacobian_test specialized_fk_jacobian_test.cpp)
@@ -123,6 +124,7 @@ cartan_add_test(abb_irb120_reconciliation_test abb_irb120_reconciliation_test.cp
 
 cartan_add_test(solver_unit_count_test solver_unit_count_test.cpp)
 cartan_add_test(unbounded_joint_feasibility_test unbounded_joint_feasibility_test.cpp)
+cartan_add_test(joint_distance_test joint_distance_test.cpp)
 
 if(CARTAN_BUILD_INSTANTIATION_TESTS)
     cartan_add_test(static_chain_instantiation_test static_chain_instantiation_test.cpp)
