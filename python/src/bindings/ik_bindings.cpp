@@ -85,7 +85,7 @@ inline cartan::python::IkResult run_ik(const KC& chain,
     };
 
     Runner runner;
-    runner.setup(chain, target, VectorXd(q_seed), criteria, opts);
+    runner.setup(chain, target, VectorXd(q_seed), criteria, opts, {.weights = cfg.error_weight});
     auto r = runner.solve();
 
     if (!r)
@@ -137,7 +137,17 @@ void register_ik(nb::module_& m)
 
     nb::class_<IkConfig>(m, "IkConfig",
         "Iterative IK solver configuration (kwargs-only constructor). "
-        "Defaults mirror cartan::convergence_criteria + cartan::solver_options.")
+        "Defaults mirror cartan::convergence_criteria + cartan::solver_options. "
+        "characteristic_length, in the chain's linear unit, divides the Jacobian's "
+        "linear rows under max_manipulability and max_isotropy, and the prismatic "
+        "displacements under min_joint_distance on a chain mixing revolute and "
+        "prismatic joints. error_weight is a NumPy vector of six that weighs the "
+        "components of the pose error, orientation first and then position, in "
+        "every step; None means six ones. "
+        "It steers the search only: a solution still has to meet both tolerances "
+        "unweighted. A solve refuses a negative weight as invalid_tolerance, a NaN "
+        "or infinite one as non_finite_input, and a length that is not positive and "
+        "finite as unsupported_configuration.")
         .def("__init__",
             [](IkConfig* self,
                int max_iterations_per_attempt,
@@ -146,7 +156,8 @@ void register_ik(nb::module_& m)
                double orientation_tol,
                cartan::ik_objective objective,
                unsigned int halton_seed,
-               double characteristic_length)
+               double characteristic_length,
+               const std::optional<cartan::vector6<double>>& error_weight)
             {
                 new (self) IkConfig{
                     max_iterations_per_attempt,
@@ -155,7 +166,8 @@ void register_ik(nb::module_& m)
                     orientation_tol,
                     objective,
                     halton_seed,
-                    characteristic_length
+                    characteristic_length,
+                    error_weight.value_or(cartan::vector6<double>::Ones())
                 };
             },
             nb::kw_only(),
@@ -165,7 +177,8 @@ void register_ik(nb::module_& m)
             nb::arg("orientation_tol")            = 1e-6,
             nb::arg("objective")                  = cartan::ik_objective::speed,
             nb::arg("halton_seed")                = 42u,
-            nb::arg("characteristic_length")      = 1.0)
+            nb::arg("characteristic_length")      = 1.0,
+            nb::arg("error_weight")               = nb::none())
         .def_rw("max_iterations_per_attempt", &IkConfig::max_iterations_per_attempt)
         .def_rw("max_total_work_units",       &IkConfig::max_total_work_units)
         .def_rw("position_tol",               &IkConfig::position_tol)
@@ -173,6 +186,7 @@ void register_ik(nb::module_& m)
         .def_rw("objective",                  &IkConfig::objective)
         .def_rw("halton_seed",                &IkConfig::halton_seed)
         .def_rw("characteristic_length",      &IkConfig::characteristic_length)
+        .def_rw("error_weight",               &IkConfig::error_weight)
         .def("__repr__",
             [](const IkConfig& c) {
                 return "IkConfig(max_iterations_per_attempt=" + std::to_string(c.max_iterations_per_attempt)
@@ -195,6 +209,10 @@ void register_ik(nb::module_& m)
         "failure_reason names the coarse category (mirror of cartan::ik_failure). "
         "selection_metric is the value the winning candidate was ranked on under "
         "selection_objective, and is None where the objective ranks nothing. "
+        "candidates_ranked is the number of converged candidates with a defined "
+        "metric that were compared to choose q: 0 under speed and on a failed "
+        "solve, at most one per policy in a race. Solutions from "
+        "ExhaustiveIKRunner leave it at 0. "
         "For the conditioning of the Jacobian at any "
         "configuration, including a failed solve's .q, use singular_values, "
         "condition_number, manipulability, isotropy or is_near_singular.")
@@ -206,6 +224,7 @@ void register_ik(nb::module_& m)
         .def_ro("solver_index",       &IkResult::solver_index)
         .def_ro("selection_metric",   &IkResult::selection_metric)
         .def_ro("selection_objective", &IkResult::selection_objective)
+        .def_ro("candidates_ranked",  &IkResult::candidates_ranked)
         .def("__repr__",
             [](const IkResult& r) {
                 return std::string("IkResult(converged=") + (r.converged ? "True" : "False")
@@ -235,7 +254,8 @@ void register_ik(nb::module_& m)
         "Default iterative IK: races a projected-LM speed policy against an "
         "L-BFGS-B robust policy via dual_ik_runner and returns the winning "
         "IkResult. Hard fails (NaN target, joint-count mismatch) raise "
-        "ValueError; soft fails populate the IkResult with .converged=False.",
+        "ValueError; soft fails, a refused config among them, populate the "
+        "IkResult with .converged=False and a .failure_reason.",
         nb::arg("chain"),
         nb::arg("target").noconvert(),
         nb::arg("q_seed").noconvert(),

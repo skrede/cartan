@@ -5,13 +5,16 @@
 /// surface. IkResult is the always-returned shape carrying the diagnostic
 /// fields requested by the Python contract; IkConfig is the keyword-only
 /// configuration value the binding lambdas unpack into the C++
-/// convergence_criteria + solver_options pair before driving a runner.
+/// convergence_criteria, the runner's options and an error_weight before driving
+/// a runner.
 ///
 /// The to_ik_result / to_ik_result_from_error helpers unwrap a
 /// cartan::expected<ik_result, ik_error> into IkResult.
 
 #include "cartan/serial/ik/ik_status.h"
 #include "cartan/serial/ik/ik_result.h"
+
+#include "cartan/types.h"
 
 #include <Eigen/Core>
 
@@ -32,6 +35,7 @@ struct IkResult
     int solver_index{0};
     std::optional<double> selection_metric{};
     cartan::ik_objective selection_objective{cartan::ik_objective::speed};
+    int candidates_ranked{0};
 };
 
 struct IkConfig
@@ -43,6 +47,7 @@ struct IkConfig
     cartan::ik_objective objective{cartan::ik_objective::speed};
     unsigned int halton_seed{42};
     double characteristic_length{1.0};
+    cartan::vector6<double> error_weight{cartan::vector6<double>::Ones()};
 };
 
 inline std::string ik_failure_to_string(cartan::ik_failure r)
@@ -76,6 +81,7 @@ inline IkResult to_ik_result(cartan::ik_result<double, N>&& ok)
     out.solver_index       = ok.solver_index;
     out.selection_metric   = ok.selection_metric;
     out.selection_objective = ok.selection_objective;
+    out.candidates_ranked  = ok.candidates_ranked;
     return out;
 }
 

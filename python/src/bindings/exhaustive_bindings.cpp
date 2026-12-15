@@ -97,9 +97,13 @@ void register_exhaustive(nb::module_& m)
 
     nb::enum_<cartan::ranking_strategy>(m, "RankingStrategy",
         "Ranking strategy for ExhaustiveIKRunner solution branches. "
-        "distance_to_seed sorts by ||q - q_seed||_2 ascending; min_error "
-        "sorts by IkResult.error_norm ascending; mid_range sorts by L2 "
-        "distance to the joint-limit midpoint of each joint.")
+        "distance_to_seed sorts by joint distance to q_seed ascending: a revolute "
+        "joint without bounds is measured the short way round, and on a chain "
+        "mixing revolute and prismatic joints prismatic travel is divided by "
+        "IkConfig.characteristic_length. min_error sorts by IkResult.error_norm "
+        "ascending. mid_range sorts by distance to the middle of the limits over "
+        "the joints with two finite bounds, on the same scale; ties, and a chain "
+        "without such a joint, are ordered by joint distance to q_seed.")
         .value("distance_to_seed", cartan::ranking_strategy::distance_to_seed)
         .value("min_error",        cartan::ranking_strategy::min_error)
         .value("mid_range",        cartan::ranking_strategy::mid_range);
@@ -169,14 +173,15 @@ void register_exhaustive(nb::module_& m)
                 cartan::exhaustive_options<double> opts{
                     max_restarts,
                     dedup_tolerance,
-                    ranking
+                    ranking,
+                    self.config.characteristic_length
                 };
 
                 return std::visit(
                     [&](auto& r) -> std::vector<IkResult>
                     {
                         auto res = r.solve(self.chain, target, seed,
-                                           criteria, opts);
+                                           criteria, opts, {.weights = self.config.error_weight});
                         if (res.failure)
                         {
                             throw nb::value_error((std::string("ExhaustiveIKRunner.solve: ") + cartan::message(*res.failure)
@@ -201,11 +206,15 @@ void register_exhaustive(nb::module_& m)
             "starting from `q_seed` (or the zero vector when omitted). "
             "Returns a list of FK-verified cartan.IkResult branches sorted "
             "by `ranking`; the list is empty when no branches converge. "
+            "Each branch is the turn nearest `q_seed` on every revolute joint "
+            "without bounds. The config's error_weight steers every restart, and "
+            "its characteristic_length scales prismatic travel in the "
+            "deduplication and the ranking on a chain mixing joint types. "
             "Hard fails (NaN/non-finite target or q_seed, q_seed.size() "
-            "mismatch) raise ValueError on the calling thread before the GIL "
-            "is released. A NaN, infinite or negative `dedup_tolerance` or "
-            "`config` tolerance, which the runner refuses, also raises "
-            "ValueError naming the failure.");
+            "mismatch) raise ValueError. A NaN, infinite or negative "
+            "`dedup_tolerance`, `config` tolerance or error_weight, or a "
+            "characteristic_length that is not positive and finite, which the "
+            "runner refuses, also raises ValueError naming the failure.");
 }
 
 }

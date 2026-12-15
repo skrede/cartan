@@ -15,6 +15,7 @@ its `--strict` CLI flag, which has been stable for many releases.
 from __future__ import annotations
 
 import numpy as np
+from numpy.typing import NDArray
 
 import cartan
 
@@ -154,9 +155,13 @@ ik_config: cartan.IkConfig = cartan.IkConfig(
     position_tol=1e-7,
     orientation_tol=1e-7,
     objective=cartan.IkObjective.speed,
+    error_weight=np.array([1.0, 1.0, 1.0, 10.0, 10.0, 10.0], dtype=np.float64),
 )
 ik_pos_tol: float = ik_config.position_tol
 ik_obj: cartan.IkObjective = ik_config.objective
+ik_weight: NDArray[np.float64] = ik_config.error_weight
+ik_config.error_weight = np.ones(6, dtype=np.float64)
+ik_unit_weight: cartan.IkConfig = cartan.IkConfig(error_weight=None)
 
 ik_q_seed = np.zeros(ik_chain.num_joints(), dtype=np.float64)
 ik_target: cartan.SE3 = cartan.SE3.identity()
@@ -166,6 +171,7 @@ ik_converged: bool = ik_result.converged
 ik_iterations: int = ik_result.iterations
 ik_error: float = ik_result.error_norm
 ik_failure_reason: str = ik_result.failure_reason
+ik_candidates_ranked: int = ik_result.candidates_ranked
 
 if (ik_sigma := cartan.singular_values(ik_chain, ik_result.q)) is not None:
     ik_condition_number: float | None = cartan.condition_number(ik_sigma)

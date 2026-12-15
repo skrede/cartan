@@ -198,6 +198,91 @@ def test_exhaustive_runner_with_seed_ranks_by_distance(
         )
 
 
+def test_exhaustive_runner_mid_range_falls_back_to_the_seed_without_bounds() -> None:
+    """Joints with an infinite bound have no middle, so the seed decides."""
+    z = np.array([0.0, 0.0, 1.0])
+    chain = cartan.KinematicChain(
+        cartan.SE3.exp(np.array([0.0, 0.0, 0.0, 3.0, 0.0, 0.0])),
+        [cartan.ScrewAxis.revolute(z, np.array([x, 0.0, 0.0])) for x in (0.0, 1.0, 2.0)],
+        [cartan.JointLimits(-np.inf, np.inf)] * 3,
+    )
+    target = cartan.forward_kinematics(chain, np.array([0.3, -0.5, 0.7]))
+    runner = cartan.ExhaustiveIKRunner(chain)
+
+    for seed in (np.zeros(3), np.array([0.0, -0.9, 0.0]), np.array([9.0, -4.0, 20.0])):
+        solutions = runner.solve(
+            target, q_seed=seed, ranking=cartan.RankingStrategy.mid_range)
+        assert len(solutions) == 2
+        distances = [float(np.linalg.norm(s.q - seed)) for s in solutions]
+        assert distances == sorted(distances)
+        assert all(np.all(np.abs(s.q - seed) <= np.pi + 1e-9) for s in solutions)
+
+
+def _revolute_slide_revolute_chain() -> cartan.KinematicChain:
+    z = np.array([0.0, 0.0, 1.0])
+    return cartan.KinematicChain(
+        cartan.SE3.exp(np.array([0.0, 0.0, 0.0, 1.0, 0.0, 0.0])),
+        [
+            cartan.ScrewAxis.revolute(z, np.zeros(3)),
+            cartan.ScrewAxis.prismatic(np.array([1.0, 0.0, 0.0])),
+            cartan.ScrewAxis.revolute(z, np.array([1.0, 0.0, 0.0])),
+        ],
+        [
+            cartan.JointLimits(-np.pi, np.pi),
+            cartan.JointLimits(-3.0, 3.0),
+            cartan.JointLimits(-np.pi, np.pi),
+        ],
+    )
+
+
+def test_exhaustive_runner_weighs_slides_by_the_characteristic_length() -> None:
+    """The two branches trade a large turn for a long slide."""
+    chain = _revolute_slide_revolute_chain()
+    target = cartan.forward_kinematics(chain, np.array([2.8, 0.2, -2.8]))
+
+    def nearest_slide(length: float) -> float:
+        runner = cartan.ExhaustiveIKRunner(
+            chain, config=cartan.IkConfig(characteristic_length=length))
+        solutions = runner.solve(target)
+        assert len(solutions) == 2
+        return float(solutions[0].q[1])
+
+    assert nearest_slide(1.0) == pytest.approx(-2.2, abs=1e-4)
+    assert nearest_slide(0.1) == pytest.approx(0.2, abs=1e-4)
+
+
+# ---------------------------------------------------------------------------
+# Error weight: it steers every restart and leaves the tolerances alone.
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "policy",
+    [cartan.IkPolicy.speed, cartan.IkPolicy.robust],
+    ids=["speed", "robust"],
+)
+def test_exhaustive_runner_applies_the_error_weight(
+    ur5e_chain: cartan.KinematicChain,
+    policy: cartan.IkPolicy,
+) -> None:
+    target = cartan.forward_kinematics(
+        ur5e_chain, np.array([0.3, -0.5, 0.8, 0.1, -0.4, 0.7]))
+
+    def iterations(config: cartan.IkConfig) -> list[int]:
+        runner = cartan.ExhaustiveIKRunner(ur5e_chain, policy=policy, config=config)
+        solutions = runner.solve(target, max_restarts=30)
+        assert len(solutions) >= 1
+        for s in solutions:
+            assert s.candidates_ranked == 0
+            assert cartan.analytical.verify_solution(ur5e_chain, s.q, target, 1e-6)
+        return [s.iterations for s in solutions]
+
+    plain = iterations(cartan.IkConfig())
+    assert iterations(cartan.IkConfig(error_weight=np.ones(6))) == plain
+    weight = np.array([1.0, 1.0, 1.0, 10.0, 10.0, 10.0])
+    assert iterations(cartan.IkConfig(error_weight=weight)) != plain
+
+
 # ---------------------------------------------------------------------------
 # Hard-fail guards: NaN target + q_seed.size() mismatch raise ValueError.
 # ---------------------------------------------------------------------------
@@ -244,6 +329,32 @@ def test_exhaustive_runner_value_error_on_invalid_criteria(
     runner = cartan.ExhaustiveIKRunner(ur5e_chain, policy=cartan.IkPolicy.speed, config=cfg)
     target = cartan.forward_kinematics(ur5e_chain, np.zeros(ur5e_chain.num_joints()))
     with pytest.raises(ValueError, match="negative"):
+        runner.solve(target, max_restarts=2)
+
+
+@pytest.mark.parametrize(
+    ("component", "reason"),
+    [(-1.0, "invalid_tolerance"), (np.nan, "non_finite_input"), (np.inf, "non_finite_input")],
+)
+def test_exhaustive_runner_value_error_on_malformed_error_weight(
+    ur5e_chain: cartan.KinematicChain, component: float, reason: str
+) -> None:
+    weight = np.ones(6)
+    weight[1] = component
+    runner = cartan.ExhaustiveIKRunner(ur5e_chain, config=cartan.IkConfig(error_weight=weight))
+    target = cartan.forward_kinematics(ur5e_chain, np.zeros(ur5e_chain.num_joints()))
+    with pytest.raises(ValueError, match=reason):
+        runner.solve(target, max_restarts=2)
+
+
+@pytest.mark.parametrize("length", [0.0, -1.0, np.nan, np.inf])
+def test_exhaustive_runner_value_error_on_invalid_characteristic_length(
+    ur5e_chain: cartan.KinematicChain, length: float
+) -> None:
+    cfg = cartan.IkConfig(characteristic_length=length)
+    runner = cartan.ExhaustiveIKRunner(ur5e_chain, config=cfg)
+    target = cartan.forward_kinematics(ur5e_chain, np.zeros(ur5e_chain.num_joints()))
+    with pytest.raises(ValueError, match="unsupported_configuration"):
         runner.solve(target, max_restarts=2)
 
 

@@ -18,6 +18,8 @@ import cartan
 # Looser than IkConfig.position_tol to absorb numerical noise on the back-solve.
 TOL_ERROR_NORM = 1e-5
 
+REACHABLE_Q = np.array([0.3, -0.5, 0.8, 0.1, -0.4, 0.7])
+
 
 def _random_q_within_limits(
     chain: cartan.KinematicChain,
@@ -105,6 +107,29 @@ def test_ik_config_characteristic_length() -> None:
     assert cfg.characteristic_length == pytest.approx(0.5)
 
 
+def test_ik_config_error_weight() -> None:
+    np.testing.assert_array_equal(cartan.IkConfig().error_weight, np.ones(6))
+    np.testing.assert_array_equal(cartan.IkConfig(error_weight=None).error_weight, np.ones(6))
+
+    cfg = cartan.IkConfig(error_weight=np.array([1, 1, 1, 10, 10, 10]))
+    assert cfg.error_weight.shape == (6,)
+    assert cfg.error_weight.dtype == np.float64
+    np.testing.assert_array_equal(cfg.error_weight, [1.0, 1.0, 1.0, 10.0, 10.0, 10.0])
+
+    cfg.error_weight = np.array([2.0, 2.0, 2.0, 0.0, 0.0, 0.0])
+    np.testing.assert_array_equal(cfg.error_weight, [2.0, 2.0, 2.0, 0.0, 0.0, 0.0])
+
+
+@pytest.mark.parametrize("length", [0, 1, 5, 7])
+def test_ik_config_refuses_an_error_weight_of_another_length(length: int) -> None:
+    with pytest.raises((TypeError, ValueError)):
+        cartan.IkConfig(error_weight=np.ones(length))
+    cfg = cartan.IkConfig()
+    with pytest.raises((TypeError, ValueError)):
+        cfg.error_weight = np.ones(length)
+    np.testing.assert_array_equal(cfg.error_weight, np.ones(6))
+
+
 # ---------------------------------------------------------------------------
 # Enum surface: spot-check the four bound enums are accessible and distinct.
 # ---------------------------------------------------------------------------
@@ -151,6 +176,61 @@ def test_negative_tolerance_is_reported_as_invalid_tolerance(
 
     assert not result.converged
     assert result.failure_reason == cartan.IkFailure.invalid_tolerance.name
+
+
+@pytest.mark.parametrize(
+    "solver_fn",
+    [cartan.solve_ik, cartan.solve_ik_speed, cartan.solve_ik_robust],
+)
+@pytest.mark.parametrize(
+    ("component", "reason"),
+    [
+        (-1.0, cartan.IkFailure.invalid_tolerance),
+        (np.nan, cartan.IkFailure.non_finite_input),
+        (np.inf, cartan.IkFailure.non_finite_input),
+    ],
+)
+def test_malformed_error_weight_is_reported_by_its_reason(
+    planar_2r_chain: cartan.KinematicChain,
+    solver_fn: SolverFn,
+    component: float,
+    reason: cartan.IkFailure,
+) -> None:
+    q_seed = np.zeros(planar_2r_chain.num_joints())
+    target = cartan.forward_kinematics(planar_2r_chain, np.array([0.3, 0.4]))
+    weight = np.ones(6)
+    weight[4] = component
+
+    result = solver_fn(planar_2r_chain, target, q_seed, cartan.IkConfig(error_weight=weight))
+
+    assert not result.converged
+    assert result.failure_reason == reason.name
+    assert result.iterations == 0
+
+
+@pytest.mark.parametrize(
+    "solver_fn",
+    [cartan.solve_ik, cartan.solve_ik_speed, cartan.solve_ik_robust],
+)
+def test_error_weight_changes_the_solve_but_not_its_tolerances(
+    ur5e_chain: cartan.KinematicChain,
+    solver_fn: SolverFn,
+) -> None:
+    chain = ur5e_chain
+    target = cartan.forward_kinematics(chain, REACHABLE_Q)
+    q_seed = np.zeros(chain.num_joints())
+    weight = np.array([1.0, 1.0, 1.0, 10.0, 10.0, 10.0])
+
+    plain = solver_fn(chain, target, q_seed, cartan.IkConfig())
+    unit = solver_fn(chain, target, q_seed, cartan.IkConfig(error_weight=np.ones(6)))
+    weighted = solver_fn(chain, target, q_seed, cartan.IkConfig(error_weight=weight))
+
+    assert unit.iterations == plain.iterations
+    np.testing.assert_array_equal(unit.q, plain.q)
+    assert plain.converged
+    assert weighted.converged
+    assert cartan.analytical.verify_solution(chain, weighted.q, target, 1e-6)
+    assert (weighted.iterations, weighted.q.tobytes()) != (plain.iterations, plain.q.tobytes())
 
 
 # ---------------------------------------------------------------------------
@@ -367,6 +447,53 @@ def test_solve_ik_reports_the_selection_it_made(
     assert ranked.selection_objective == cartan.IkObjective.max_manipulability
     assert ranked.selection_metric is not None
     assert ranked.selection_metric > 0.0
+
+
+def test_solve_ik_counts_the_candidates_it_ranked(
+    ur5e_chain: cartan.KinematicChain,
+) -> None:
+    chain = ur5e_chain
+    target = cartan.forward_kinematics(chain, REACHABLE_Q)
+    q_seed = np.zeros(chain.num_joints())
+
+    speed = cartan.solve_ik(chain, target, q_seed)
+    assert speed.converged
+    assert speed.candidates_ranked == 0
+
+    cfg = cartan.IkConfig(objective=cartan.IkObjective.max_manipulability)
+    raced = cartan.solve_ik(chain, target, q_seed, cfg)
+    assert raced.converged
+    assert 1 <= raced.candidates_ranked <= 2
+
+    # One policy starts again until the budget is spent, so it compares more
+    # candidates than a race, which counts at most one per policy.
+    restarted = cartan.solve_ik_speed(chain, target, q_seed, cfg)
+    assert restarted.converged
+    assert restarted.candidates_ranked > 2
+
+    out_of_reach = cartan.SE3.exp(np.array([0.0, 0.0, 0.0, 100.0, 0.0, 0.0]))
+    failed = cartan.solve_ik(chain, out_of_reach, q_seed, cfg)
+    assert not failed.converged
+    assert failed.candidates_ranked == 0
+
+
+def test_min_joint_distance_is_defined_on_a_chain_mixing_joint_types() -> None:
+    chain = cartan.KinematicChain(
+        cartan.SE3.exp(np.array([0.0, 0.0, 0.0, 1.0, 0.0, 0.0])),
+        [
+            cartan.ScrewAxis.revolute(np.array([0.0, 0.0, 1.0]), np.zeros(3)),
+            cartan.ScrewAxis.prismatic(np.array([1.0, 0.0, 0.0])),
+        ],
+        [cartan.JointLimits(-np.pi, np.pi), cartan.JointLimits(-2.0, 2.0)],
+    )
+    target = cartan.forward_kinematics(chain, np.array([0.4, 0.3]))
+
+    for length in (1.0, 0.1):
+        cfg = cartan.IkConfig(
+            objective=cartan.IkObjective.min_joint_distance, characteristic_length=length)
+        result = cartan.solve_ik(chain, target, np.zeros(2), cfg)
+        assert result.converged
+        assert result.selection_metric == pytest.approx(np.hypot(0.4, 0.3 / length), abs=1e-4)
 
 
 def test_singularity_analysis_reads_one_spectrum(
