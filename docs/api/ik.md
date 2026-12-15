@@ -997,6 +997,12 @@ Newton-Raphson IK with undamped Gauss-Newton Hessian and backtracking
 Armijo line search for globalization. Separate angular and linear
 convergence tolerances.
 
+An `error_weight` enters the gradient, the normal matrix and the line search. The
+normal matrix is then that of the weighted pose error, the Jacobian of the
+logarithm included. At the default all-ones weight the step is the classical
+Gauss-Newton one, whose normal matrix is built from the body Jacobian alone. A
+weight so large that the step overflows ends the solve as `stalled`.
+
 `setup()` validates `epsilon`, `line_search_c`, `line_search_shrink`,
 `stall_threshold` and `divergence_factor`.
 

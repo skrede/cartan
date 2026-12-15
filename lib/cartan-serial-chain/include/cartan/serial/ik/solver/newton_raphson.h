@@ -173,7 +173,7 @@ private:
         auto result = ObjectivePolicy::evaluate_with_gradient(chain, m_target, m_q, m_weight);
         const position_type& grad = result.gradient;
         auto halt = terminal_status(result.info.body_error);
-        if (!halt && !line_search(chain, newton_direction(chain, grad), grad, result.info.objective))
+        if (!halt && !line_search(chain, newton_direction(chain, grad, result.info.body_error), grad, result.info.objective))
         {
             halt = ik_status::stalled;
         }
@@ -219,19 +219,22 @@ private:
         return std::nullopt;
     }
 
-    position_type newton_direction(const Chain& chain, const position_type& grad) const
+    position_type newton_direction(const Chain& chain, const position_type& grad, const vector6<scalar_type>& body_error) const
     {
         auto fk = forward_kinematics_unchecked(chain, m_q);
         auto J_b = body_jacobian_unchecked(chain, fk);
-        auto H = (J_b.transpose() * J_b).eval();
+        auto J = cartan::detail::weighted_error_jacobian<scalar_type, joints>(J_b, body_error, m_weight);
+        auto H = (J.transpose() * J).eval();
         H.diagonal().array() += m_options.epsilon;
         return -H.ldlt().solve(grad);
     }
 
     bool line_search(const Chain& chain, const position_type& dq, const position_type& grad, scalar_type f_current)
     {
+        // Squaring a very large weight can overflow the step, and no fraction of that is worth trying.
+        const int trials = dq.allFinite() ? m_options.max_line_search_steps : 0;
         scalar_type alpha = scalar_type(1);
-        for (int ls = 0; ls < m_options.max_line_search_steps; ++ls)
+        for (int ls = 0; ls < trials; ++ls)
         {
             position_type q_trial = (m_q + alpha * dq).cwiseMax(m_lower).cwiseMin(m_upper);
             auto trial = ObjectivePolicy::evaluate(chain, m_target, q_trial, m_weight);

@@ -72,6 +72,16 @@ $\theta \leftarrow \theta + \Delta\theta$.
 - **No damping:** Diverges or produces huge joint velocities near singularities
 - **In Cartan:** the `newton_raphson` policy takes this undamped Gauss-Newton step, globalized by a backtracking Armijo line search; `dls` and `lm` add damping instead
 
+With a weight $W = \mathrm{diag}(w)$ other than the identity, `newton_raphson`
+minimizes $\frac{1}{2} \lVert W \xi_b \rVert^2$ and solves the normal equations of
+that residual, in which $J_l^{-1}$ is the inverse left Jacobian of SE(3), the
+derivative of the logarithm, and $\epsilon$ is a small constant that keeps the
+matrix invertible:
+
+$$
+(A^\top A + \epsilon I)\,\Delta\theta = A^\top W \xi_b, \qquad A = W J_l^{-1}(\xi_b)\, J_b
+$$
+
 ## Damped Least Squares (DLS)
 
 ### Derivation

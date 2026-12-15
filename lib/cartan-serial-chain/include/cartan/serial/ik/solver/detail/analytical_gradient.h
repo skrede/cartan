@@ -90,4 +90,25 @@ struct ik_se3_objective
 
 }
 
+namespace cartan::detail
+{
+
+/// The Jacobian of W * log(T_target^{-1} * FK(q)), whose normal matrix matches the gradient above.
+/// At unit weight it is the body Jacobian itself: newton_raphson then takes the classical
+/// Gauss-Newton step, whose matrix leaves out the Jacobian of the logarithm.
+template <typename Scalar, int N>
+jacobian_matrix<Scalar, N> weighted_error_jacobian(
+    const jacobian_matrix<Scalar, N>& J_b,
+    const vector6<Scalar>& body_error,
+    const error_weight<Scalar>& weight)
+{
+    if ((weight.weights.array() == Scalar(1)).all())
+    {
+        return J_b;
+    }
+    return weight.weights.asDiagonal() * (se3_left_jacobian_inv(vector6<Scalar>(-body_error)) * J_b);
+}
+
+}
+
 #endif
