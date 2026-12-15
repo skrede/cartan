@@ -321,49 +321,9 @@ public:
     {
         if (std::optional<analytical_failure> failure = detail::tolerance_failure(tolerances))
             return cartan::unexpected(analytical_error<scalar_type>{*failure, std::nullopt});
-        if (chain.num_joints() != 6)
-        {
-            return cartan::unexpected(analytical_error<scalar_type>{
-                analytical_failure::degenerate_geometry, std::nullopt});
-        }
-        for (int i = 0; i < 6; ++i)
-        {
-            if (!chain.axis(i).is_revolute())
-            {
-                return cartan::unexpected(analytical_error<scalar_type>{
-                    analytical_failure::degenerate_geometry, std::nullopt});
-            }
-        }
-
-        const vector3<scalar_type> w0 = chain.axis(0).omega();
-        const vector3<scalar_type> w1 = chain.axis(1).omega();
-        const vector3<scalar_type> w2 = chain.axis(2).omega();
-
-        // Ortho basis: axis 1 perpendicular to axis 2.
-        const scalar_type ortho = std::abs(w0.dot(w1));
-        if (ortho >= detail::sqrt_epsilon_v<scalar_type>)
-        {
-            return cartan::unexpected(analytical_error<scalar_type>{
-                analytical_failure::degenerate_geometry, std::nullopt});
-        }
-
-        // Parallel basis: axis 2 parallel to axis 3.
-        const scalar_type parallel = std::abs(w1.dot(w2));
-        if (parallel <= scalar_type(1) - detail::sqrt_epsilon_v<scalar_type>)
-        {
-            return cartan::unexpected(analytical_error<scalar_type>{
-                analytical_failure::degenerate_geometry, std::nullopt});
-        }
-
-        // Spherical wrist at the acceptance tolerance.
-        auto wrist = detail::find_wrist_intersection(
-            chain.axis(3), chain.axis(4), chain.axis(5), tolerances.verification.position());
-        if (!wrist)
-        {
-            return cartan::unexpected(analytical_error<scalar_type>{
-                analytical_failure::degenerate_geometry, std::nullopt});
-        }
-
+        if (std::optional<analytical_error<scalar_type>> rejection
+                = reject_chain(chain, tolerances.verification.position()))
+            return cartan::unexpected(*rejection);
         return opw_6r_solver(chain, params, tolerances);
     }
 
@@ -683,6 +643,29 @@ private:
             m_q[i] = s.omega().cross(s.v());
         }
         m_valid = true;
+    }
+
+    static std::optional<analytical_error<Scalar>> reject_chain(
+        const Chain& chain, Scalar accept)
+    {
+        const analytical_error<Scalar> degenerate{
+            analytical_failure::degenerate_geometry, std::nullopt};
+
+        if (chain.num_joints() != 6)
+            return degenerate;
+        for (int i = 0; i < 6; ++i)
+            if (!chain.axis(i).is_revolute())
+                return degenerate;
+
+        const vector3<Scalar> w1 = chain.axis(1).omega();
+        if (std::abs(chain.axis(0).omega().dot(w1)) >= detail::sqrt_epsilon_v<Scalar>)
+            return degenerate;
+        if (std::abs(w1.dot(chain.axis(2).omega())) <= Scalar(1) - detail::sqrt_epsilon_v<Scalar>)
+            return degenerate;
+        if (!detail::find_wrist_intersection(chain.axis(3), chain.axis(4), chain.axis(5), accept))
+            return degenerate;
+
+        return std::nullopt;
     }
 
     /// Wrap a joint angle to the half-open interval (-pi, pi].

@@ -34,6 +34,7 @@
 #include "cartan/serial/ik/detail/setup_validation.h"
 #include "cartan/serial/ik/detail/entry_convergence.h"
 #include "cartan/serial/ik/detail/limit_enforcement.h"
+#include "cartan/serial/ik/solver/detail/active_set.h"
 #include "cartan/serial/ik/solver/detail/halton_seed_generator.h"
 
 #include "cartan/lie/se3.h"
@@ -45,9 +46,7 @@
 #include <Eigen/Dense>
 
 #include <cmath>
-#include <array>
 #include <tuple>
-#include <vector>
 #include <limits>
 #include <utility>
 #include <optional>
@@ -56,26 +55,6 @@
 
 namespace cartan
 {
-
-/// Square storage for the active (free) joint sub-Hessian. For a compile-time
-/// joint count N the storage is max-size-fixed: an N x N capacity buffer held
-/// inline (no heap) that is resized to the runtime free-joint count without
-/// allocating. Because the operand is still dispatched at runtime size, the
-/// factorization operates on the identical n_free x n_free block and yields
-/// bit-identical results to the heap-backed dynamic matrix it replaces. For a
-/// runtime-DOF chain (N == dynamic) it falls back to the dynamic matrix.
-template <typename Scalar, int N>
-using free_matrix = std::conditional_t<
-    N == dynamic,
-    Eigen::MatrixX<Scalar>,
-    Eigen::Matrix<Scalar, Eigen::Dynamic, Eigen::Dynamic, 0, N, N>>;
-
-/// Column-vector counterpart of free_matrix (max-size-fixed N x 1 for fixed N).
-template <typename Scalar, int N>
-using free_vector = std::conditional_t<
-    N == dynamic,
-    Eigen::VectorX<Scalar>,
-    Eigen::Matrix<Scalar, Eigen::Dynamic, 1, 0, N, 1>>;
 
 /// Projected Levenberg-Marquardt IK solve policy with active-set box projection
 /// and built-in Halton-seed re-seed on stall.
@@ -93,40 +72,14 @@ public:
     static_assert(std::is_floating_point_v<scalar_type>, "projected_lm requires a floating-point Scalar type");
 
 private:
-    // Max-size-fixed temporaries for the per-step active-set solve. On a
-    // fixed-N chain these hold their storage inline and resize within the N
-    // bound without heap allocation; the LDLT path therefore performs no
-    // per-step allocation. (dls uses JacobiSVD, which may allocate internally,
-    // so the allocation-free guarantee is scoped to this solver.)
-    static constexpr int active_capacity = (joints == dynamic) ? 1 : joints;
-
+    // Inline storage at a fixed joint count, so the LDLT path performs no
+    // per-step allocation.
+    using active_set = cartan::detail::active_set<joints>;
     using free_mat = free_matrix<scalar_type, joints>;
     using free_vec = free_vector<scalar_type, joints>;
-    using free_jac = std::conditional_t<
-        joints == dynamic,
-        Eigen::Matrix<scalar_type, 6, Eigen::Dynamic>,
-        Eigen::Matrix<scalar_type, 6, Eigen::Dynamic, 0, 6, active_capacity>>;
-
-    using free_index_storage = std::conditional_t<
-        joints == dynamic,
-        std::vector<int>,
-        std::array<int, static_cast<std::size_t>(active_capacity)>>;
-
-    // Active (non-clamped) joint index list. For fixed N this is a std::array
-    // plus a runtime count -- no std::vector, so no per-step heap allocation.
-    struct active_set
-    {
-        free_index_storage indices{};
-        int count{0};
-
-        int operator[](int i) const
-        {
-            return indices[static_cast<std::size_t>(i)];
-        }
-    };
+    using free_jac = cartan::detail::free_jacobian<scalar_type, joints>;
 
 public:
-
     struct options
     {
         scalar_type initial_lambda_factor{scalar_type(1e-3)};
@@ -367,7 +320,7 @@ private:
         auto H = (J_w.transpose() * J_w).eval();
         auto g = (J_w.transpose() * e_w).eval();
 
-        auto free_indices = identify_active_set(g, n);
+        auto free_indices = cartan::detail::identify_active_set<joints>(m_q, m_q_min, m_q_max, g);
         position_type dq = solve_projected_system(J_w, H, g, free_indices, n);
 
         auto [q_trial, V_b_trial, rho] = evaluate_trial_step(chain, dq, H, g);
@@ -429,35 +382,6 @@ private:
         }
 
         return ik_status::running;
-    }
-
-    active_set identify_active_set(const auto& g, int n)
-    {
-        active_set free_indices;
-        if constexpr (joints == dynamic)
-        {
-            free_indices.indices.reserve(static_cast<std::size_t>(n));
-        }
-        for (int i = 0; i < n; ++i)
-        {
-            bool at_lower = (m_q(i) <= m_q_min(i) + std::numeric_limits<scalar_type>::epsilon());
-            bool at_upper = (m_q(i) >= m_q_max(i) - std::numeric_limits<scalar_type>::epsilon());
-            bool active = (at_lower && g(i) < scalar_type(0)) ||
-                          (at_upper && g(i) > scalar_type(0));
-            if (!active)
-            {
-                if constexpr (joints == dynamic)
-                {
-                    free_indices.indices.push_back(i);
-                }
-                else
-                {
-                    free_indices.indices[static_cast<std::size_t>(free_indices.count)] = i;
-                }
-                ++free_indices.count;
-            }
-        }
-        return free_indices;
     }
 
     template <typename JacobianType, typename HessianType, typename GradientType>

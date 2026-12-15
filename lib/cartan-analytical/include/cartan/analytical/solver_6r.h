@@ -88,36 +88,10 @@ public:
          analytical_tolerances<scalar_type> tolerances = default_tolerances())
     {
         if (std::optional<analytical_failure> failure = detail::tolerance_failure(tolerances))
-        {
             return cartan::unexpected(analytical_error<scalar_type>{*failure, std::nullopt});
-        }
-        if (chain.num_joints() != 6)
-        {
-            return cartan::unexpected(analytical_error<scalar_type>{
-                analytical_failure::degenerate_geometry, std::nullopt});
-        }
-        for (int i = 0; i < 6; ++i)
-        {
-            if (!chain.axis(i).is_revolute())
-            {
-                return cartan::unexpected(analytical_error<scalar_type>{
-                    analytical_failure::degenerate_geometry, std::nullopt});
-            }
-        }
-
-        // Assumption (2): shoulder axes 1 and 2 must intersect.
-        const auto& a0 = chain.axis(0);
-        const auto& a1 = chain.axis(1);
-        scalar_type shoulder_gap = detail::closest_approach_distance<scalar_type>(
-            a0.omega().cross(a0.v()), a0.omega(),
-            a1.omega().cross(a1.v()), a1.omega());
-        if (shoulder_gap > tolerances.verification.position())
-        {
-            return cartan::unexpected(analytical_error<scalar_type>{
-                analytical_failure::degenerate_geometry, std::nullopt});
-        }
-
-        // Assumption (3): spherical wrist at the acceptance tolerance.
+        if (std::optional<analytical_error<scalar_type>> rejection
+                = reject_chain(chain, tolerances.verification.position()))
+            return cartan::unexpected(*rejection);
         auto wrist = detail::find_wrist_intersection(
             chain.axis(3), chain.axis(4), chain.axis(5),
             tolerances.verification.position());
@@ -126,7 +100,6 @@ public:
             return cartan::unexpected(analytical_error<scalar_type>{
                 analytical_failure::degenerate_geometry, std::nullopt});
         }
-
         return pieper_6r_solver(chain, tolerances, *wrist);
     }
 
@@ -294,6 +267,30 @@ private:
         vector3<scalar_type> tool_offset_world =
             chain.home().translation() - m_wrist_center_home;
         m_tool_offset = chain.home().rotation().inverse().act(tool_offset_world);
+    }
+
+    /// The joint-type and intersecting-shoulder preconditions. The wrist is
+    /// left to make(), which keeps the center that gate computes.
+    static std::optional<analytical_error<Scalar>> reject_chain(
+        const Chain& chain, Scalar accept)
+    {
+        const analytical_error<Scalar> degenerate{
+            analytical_failure::degenerate_geometry, std::nullopt};
+
+        if (chain.num_joints() != 6)
+            return degenerate;
+        for (int i = 0; i < 6; ++i)
+            if (!chain.axis(i).is_revolute())
+                return degenerate;
+
+        const auto& s0 = chain.axis(0);
+        const auto& s1 = chain.axis(1);
+        if (detail::closest_approach_distance<Scalar>(
+                s0.omega().cross(s0.v()), s0.omega(),
+                s1.omega().cross(s1.v()), s1.omega()) > accept)
+            return degenerate;
+
+        return std::nullopt;
     }
 
     /// Wrap a joint angle to the half-open interval (-pi, pi]. std::remainder

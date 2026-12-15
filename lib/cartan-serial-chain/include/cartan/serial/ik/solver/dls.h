@@ -20,6 +20,7 @@
 #include "cartan/serial/ik/detail/stall_detection.h"
 #include "cartan/serial/ik/detail/setup_validation.h"
 #include "cartan/serial/ik/detail/limit_enforcement.h"
+#include "cartan/serial/ik/solver/detail/initialized_svd.h"
 
 #include "cartan/lie/se3.h"
 #include "cartan/serial/fk/jacobian.h"
@@ -182,18 +183,7 @@ public:
             constexpr unsigned int svd_options = (joints == dynamic)
                 ? (Eigen::ComputeThinU | Eigen::ComputeThinV)
                 : (Eigen::ComputeFullU | Eigen::ComputeFullV);
-            // Eigen sizes the singular-value vector from a run-time diagonal size
-            // even when both matrix dimensions are compile-time constants. Once the
-            // decomposition's write loop and the reads below are inlined into one
-            // function, GCC cannot prove that size equals min(rows, cols), so the
-            // trailing elements read as possibly unwritten; for a fixed-size Jacobian it
-            // is that minimum unconditionally. Only -O3 raises this -- -O0, -O1 and
-            // -O2 are clean, as is clang on the same source.
-#if defined(__GNUC__) && !defined(__clang__)
-#pragma GCC diagnostic push
-#pragma GCC diagnostic ignored "-Wmaybe-uninitialized"
-#endif
-            Eigen::JacobiSVD<svd_matrix_t<jacobian_matrix<scalar_type, joints>>> svd(
+            cartan::detail::initialized_svd<svd_matrix_t<jacobian_matrix<scalar_type, joints>>> svd(
                 J_b, svd_options);
 
             const auto& sigma = svd.singularValues();
@@ -215,9 +205,6 @@ public:
             {
                 damped(i) = sigma(i) / (sigma(i) * sigma(i) + lambda_sq);
             }
-#if defined(__GNUC__) && !defined(__clang__)
-#pragma GCC diagnostic pop
-#endif
 
             auto U_r = svd.matrixU().leftCols(rank);
             auto V_r = svd.matrixV().leftCols(rank);

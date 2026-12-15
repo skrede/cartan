@@ -17,6 +17,7 @@
 #include "cartan/serial/ik/policy/limits_policy.h"
 #include "cartan/serial/ik/policy/error_weight.h"
 #include "cartan/serial/ik/concepts/solve_concept.h"
+#include "cartan/serial/ik/solver/detail/box_step.h"
 #include "cartan/serial/ik/solver/detail/analytical_gradient.h"
 #include "cartan/serial/ik/detail/convergence.h"
 #include "cartan/serial/ik/detail/position_bounds.h"
@@ -189,7 +190,7 @@ private:
             m_status = *halt;
             return;
         }
-        auto [direction, directional_derivative, max_alpha] = compute_descent_direction(static_cast<int>(m_q.size()));
+        auto [direction, directional_derivative, max_alpha] = compute_descent_direction();
         if (max_alpha < std::numeric_limits<scalar_type>::epsilon() || directional_derivative >= scalar_type(0))
         {
             update_stall_detection();
@@ -223,10 +224,10 @@ private:
         return std::nullopt;
     }
 
-    descent_result compute_descent_direction(int n)
+    descent_result compute_descent_direction()
     {
-        position_type direction = compute_lbfgs_direction(n);
-        scalar_type max_alpha = compute_max_step(direction, n);
+        position_type direction = compute_lbfgs_direction();
+        scalar_type max_alpha = cartan::detail::max_box_step(direction, m_q, m_lower, m_upper);
 
         if (max_alpha < std::numeric_limits<scalar_type>::epsilon())
         {
@@ -237,9 +238,10 @@ private:
 
         if (dd >= scalar_type(0))
         {
-            direction = projected_negative_gradient(n);
+            direction = -m_gradient;
+            cartan::detail::block_at_bounds(direction, m_q, m_lower, m_upper);
             dd = m_gradient.dot(direction);
-            max_alpha = compute_max_step(direction, n);
+            max_alpha = cartan::detail::max_box_step(direction, m_q, m_lower, m_upper);
         }
 
         return {direction, dd, max_alpha};
@@ -306,7 +308,7 @@ private:
         }
     }
 
-    position_type compute_lbfgs_direction(int n)
+    position_type compute_lbfgs_direction()
     {
         position_type q_r = m_gradient;
 
@@ -330,59 +332,9 @@ private:
 
         position_type direction = -q_r;
 
-        for (int i = 0; i < n; ++i)
-        {
-            if (m_q(i) <= m_lower(i) + std::numeric_limits<scalar_type>::epsilon() &&
-                direction(i) < scalar_type(0))
-            {
-                direction(i) = scalar_type(0);
-            }
-            if (m_q(i) >= m_upper(i) - std::numeric_limits<scalar_type>::epsilon() &&
-                direction(i) > scalar_type(0))
-            {
-                direction(i) = scalar_type(0);
-            }
-        }
+        cartan::detail::block_at_bounds(direction, m_q, m_lower, m_upper);
 
         return direction;
-    }
-
-    position_type projected_negative_gradient(int n)
-    {
-        position_type direction = -m_gradient;
-        for (int i = 0; i < n; ++i)
-        {
-            if (m_q(i) <= m_lower(i) + std::numeric_limits<scalar_type>::epsilon() &&
-                direction(i) < scalar_type(0))
-            {
-                direction(i) = scalar_type(0);
-            }
-            if (m_q(i) >= m_upper(i) - std::numeric_limits<scalar_type>::epsilon() &&
-                direction(i) > scalar_type(0))
-            {
-                direction(i) = scalar_type(0);
-            }
-        }
-        return direction;
-    }
-
-    scalar_type compute_max_step(const position_type& direction, int n)
-    {
-        scalar_type max_alpha = std::numeric_limits<scalar_type>::max();
-        for (int i = 0; i < n; ++i)
-        {
-            if (direction(i) > std::numeric_limits<scalar_type>::epsilon())
-            {
-                scalar_type t = (m_upper(i) - m_q(i)) / direction(i);
-                max_alpha = std::min(max_alpha, t);
-            }
-            else if (direction(i) < -std::numeric_limits<scalar_type>::epsilon())
-            {
-                scalar_type t = (m_lower(i) - m_q(i)) / direction(i);
-                max_alpha = std::min(max_alpha, t);
-            }
-        }
-        return max_alpha;
     }
 
     void update_stall_detection()
