@@ -9,6 +9,8 @@
 #include "cartan/serial/ik/ik_status.h"
 #include "cartan/serial/ik/ik_validation.h"
 
+#include "cartan/serial/ik/policy/error_weight.h"
+
 #include "cartan/serial/ik/concepts/solve_concept.h"
 #include "cartan/serial/ik/detail/joint_distance.h"
 #include "cartan/serial/ik/detail/setup_validation.h"
@@ -51,8 +53,33 @@ public:
         const convergence_criteria<scalar_type>& criteria,
         const exhaustive_options<scalar_type>& options = {})
     {
+        return run(chain, target, seed, criteria, options, {});
+    }
+
+    template <typename Derived>
+    exhaustive_result<scalar_type, joints> solve(
+        const Chain& chain,
+        const se3<scalar_type>& target,
+        const Eigen::MatrixBase<Derived>& seed,
+        const convergence_criteria<scalar_type>& criteria,
+        const exhaustive_options<scalar_type>& options,
+        const error_weight<scalar_type>& weight)
+        requires detail::weighted_setup_policy<Policy, Chain>
+    {
+        return run(chain, target, seed, criteria, options, weight);
+    }
+
+private:
+    using solution_list = std::vector<ik_result<scalar_type, joints>>;
+
+    template <typename Derived>
+    static exhaustive_result<scalar_type, joints> run(const Chain& chain, const se3<scalar_type>& target, const Eigen::MatrixBase<Derived>& seed,
+        const convergence_criteria<scalar_type>& criteria, const exhaustive_options<scalar_type>& options, const error_weight<scalar_type>& weight)
+    {
         exhaustive_result<scalar_type, joints> result{};
-        auto refused = detail::tolerance_refusal<scalar_type>(criteria, {options.dedup_tolerance});
+        auto refused = detail::weight_refusal(weight);
+        if (!refused)
+            refused = detail::tolerance_refusal<scalar_type>(criteria, {options.dedup_tolerance});
         if (!refused)
             refused = detail::characteristic_length_refusal(options.characteristic_length);
         if (refused)
@@ -68,18 +95,15 @@ public:
             result.failure = detail::failure_reason_for(held.error());
             return result;
         }
-        enumerate(chain, target, seed.derived(), criteria, options, result);
+        enumerate(chain, target, seed.derived(), criteria, options, weight, result);
         return result;
     }
 
-private:
-    using solution_list = std::vector<ik_result<scalar_type, joints>>;
-
     static void enumerate(const Chain& chain, const se3<scalar_type>& target, const position_type& seed,
         const convergence_criteria<scalar_type>& criteria, const exhaustive_options<scalar_type>& options,
-        exhaustive_result<scalar_type, joints>& result)
+        const error_weight<scalar_type>& weight, exhaustive_result<scalar_type, joints>& result)
     {
-        auto validated = run_restarts(chain, target, seed, criteria, options.max_restarts, result);
+        auto validated = run_restarts(chain, target, seed, criteria, weight, options.max_restarts, result);
         if (result.failure)
             return;
 
@@ -91,7 +115,8 @@ private:
     }
 
     static solution_list run_restarts(const Chain& chain, const se3<scalar_type>& target, const position_type& seed,
-        const convergence_criteria<scalar_type>& criteria, int max_restarts, exhaustive_result<scalar_type, joints>& result)
+        const convergence_criteria<scalar_type>& criteria, const error_weight<scalar_type>& weight, int max_restarts,
+        exhaustive_result<scalar_type, joints>& result)
     {
         halton_seed_generator<Chain> seed_gen{chain, seed};
         solution_list validated;
@@ -107,7 +132,7 @@ private:
                 result.failure = detail::failure_reason_for(held.error());
                 return {};
             }
-            if (auto found = attempt(chain, target, seed_q, criteria, restart, result.fk_validations_failed))
+            if (auto found = attempt(chain, target, seed_q, criteria, weight, restart, result.fk_validations_failed))
                 validated.push_back(std::move(*found));
         }
         result.restarts_attempted = max_restarts;
@@ -115,10 +140,13 @@ private:
     }
 
     static std::optional<ik_result<scalar_type, joints>> attempt(const Chain& chain, const se3<scalar_type>& target, const position_type& seed_q,
-        const convergence_criteria<scalar_type>& criteria, int restart, int& fk_validations_failed)
+        const convergence_criteria<scalar_type>& criteria, const error_weight<scalar_type>& weight, int restart, int& fk_validations_failed)
     {
         Policy policy{};
-        policy.setup(chain, target, seed_q, criteria);
+        if constexpr (detail::weighted_setup_policy<Policy, Chain>)
+            policy.setup(chain, target, seed_q, criteria, weight);
+        else
+            policy.setup(chain, target, seed_q, criteria);
         if (!converges(policy, chain, criteria.max_iterations_per_attempt))
             return std::nullopt;
 

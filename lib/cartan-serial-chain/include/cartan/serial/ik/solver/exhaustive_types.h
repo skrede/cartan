@@ -29,11 +29,11 @@ struct exhaustive_options
 };
 
 /// `failure` is engaged only when the enumeration was refused before it could
-/// run -- a NaN, infinite or negative tolerance, a characteristic length that is
-/// not positive and finite, a seed of the wrong length, or a nonfinite seed or
-/// target. An enumeration that ran and found nothing reports an empty
-/// `solutions` with no failure, which is a different answer and must not read as
-/// the same one.
+/// run -- a NaN, infinite or negative tolerance or error weight, a characteristic
+/// length that is not positive and finite, a seed of the wrong length, or a
+/// nonfinite seed or target. An enumeration that ran and found nothing reports an
+/// empty `solutions` with no failure, which is a different answer and must not
+/// read as the same one.
 template <typename Scalar = double, int N = dynamic>
 struct exhaustive_result
 {

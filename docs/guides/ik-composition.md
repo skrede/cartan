@@ -126,6 +126,42 @@ This cooperative model is the key differentiator versus TRAC-IK: **all policies
 run in the calling thread**, ticked round-robin, with no thread spawning or
 proliferation. Racing is a scheduling choice, not a concurrency one.
 
+## Weighting the Pose Error
+
+An `error_weight` makes every step care more about some components of the pose error
+than about others. The first three components weight orientation, the last three
+position. It is the last argument of `setup()`, after the options:
+
+<!-- cartan:snippet name=weighted-race tu -->
+```cpp
+#include <cartan/serial_chain.h>
+
+using Chain = cartan::kinematic_chain<double, 6>;
+
+// Race two policies whose steps weight the position error by ten.
+cartan::expected<cartan::ik_result<double, 6>, cartan::ik_error<double, 6>> solve_position_first(
+    const Chain& chain, const cartan::se3<double>& target, const Eigen::Vector<double, 6>& q0)
+{
+    cartan::error_weight<double> weight;
+    weight.weights << 1, 1, 1, 10, 10, 10;
+
+    cartan::dual_ik_runner<Chain> solver;
+    solver.setup(chain, target, q0, cartan::convergence_criteria<double>{}, {}, weight);
+    return solver.solve();
+}
+```
+
+Every policy in the pack has to accept the weight. `projected_lm`, `lbfgsb`,
+`newton_raphson` and a `restart_wrapper` around one of them do. Adding one that does
+not, such as `lm` or `dls`, makes the call a compile error rather than leaving that
+policy unweighted. `exhaustive_ik_runner::solve()` takes a weight in the same place, under the
+same rule.
+
+The weight steers the search, not the test that ends it. A solution still has to meet
+both tolerances unweighted, and `min_error_norm` ranks on the unweighted residual, so a
+small or zero weight does not free a component. How often a solve converges depends on
+the weight, so try it on your own targets.
+
 ## Complete Example
 
 A full setup-solve-inspect flow, racing the two preset runners against a

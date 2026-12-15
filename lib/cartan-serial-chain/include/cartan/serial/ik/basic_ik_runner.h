@@ -16,6 +16,7 @@
 #include "cartan/serial/ik/ik_result.h"
 #include "cartan/serial/ik/ik_status.h"
 #include "cartan/serial/ik/detail/convergence.h"
+#include "cartan/serial/ik/policy/error_weight.h"
 #include "cartan/serial/ik/concepts/solve_concept.h"
 #include "cartan/serial/ik/detail/attempt_outcome.h"
 #include "cartan/serial/ik/detail/setup_validation.h"
@@ -102,34 +103,23 @@ public:
         const convergence_criteria<scalar_type>& criteria,
         const solver_options<scalar_type>& options = {})
     {
-        m_chain = std::cref(chain);
-        m_target = target;
-        m_criteria = criteria;
-        m_objective = options.objective;
-        m_length = options.characteristic_length;
-        m_restart_index = static_cast<int>(options.halton_seed);
-        reset_state(chain);
-
-        if (auto refused = refuse_setup(chain, target, q0, criteria); refused)
-        {
-            latch_refusal(*refused);
-            return;
-        }
-
-        m_best_q = q0;
-        m_reference_q = q0;
-        m_policies_configured = true;
-        std::get<0>(m_policies).setup(chain, target, m_reference_q, criteria);
-
-        if constexpr (sizeof...(Policies) > 1)
-        {
-            setup_remaining_policies(chain, target, criteria, options.halton_seed,
-                std::make_index_sequence<sizeof...(Policies) - 1>{});
-        }
-        latch_policy_refusal();
+        begin(chain, target, q0, criteria, options, {});
     }
 
-    /// Deleted rvalue overload: the runner borrows the chain without owning it,
+    template <typename Derived>
+    void setup(
+        const chain_type& chain,
+        const se3<scalar_type>& target,
+        const Eigen::MatrixBase<Derived>& q0,
+        const convergence_criteria<scalar_type>& criteria,
+        const solver_options<scalar_type>& options,
+        const error_weight<scalar_type>& weight)
+        requires (cartan::detail::weighted_setup_policy<Policies, chain_type> && ...)
+    {
+        begin(chain, target, q0, criteria, options, weight);
+    }
+
+    /// Deleted rvalue overloads: the runner borrows the chain without owning it,
     /// so binding a temporary here would leave a dangling reference the moment
     /// setup() returns. Rejecting the temporary at the call boundary is the
     /// only safe guard -- a `const chain_type&` parameter alone would silently
@@ -141,6 +131,16 @@ public:
         const Eigen::MatrixBase<Derived>&,
         const convergence_criteria<scalar_type>&,
         const solver_options<scalar_type>& = {}) = delete;
+
+    template <typename Derived>
+    void setup(
+        chain_type&&,
+        const se3<scalar_type>&,
+        const Eigen::MatrixBase<Derived>&,
+        const convergence_criteria<scalar_type>&,
+        const solver_options<scalar_type>&,
+        const error_weight<scalar_type>&)
+        requires (cartan::detail::weighted_setup_policy<Policies, chain_type> && ...) = delete;
 
     /// Precondition: setup() must be called before step(). Invoked beforehand,
     /// step() has no chain to drive and returns ik_status::not_initialized --
@@ -236,6 +236,32 @@ public:
     }
 
 private:
+    template <typename Derived>
+    void begin(const chain_type& chain, const se3<scalar_type>& target, const Eigen::MatrixBase<Derived>& q0,
+        const convergence_criteria<scalar_type>& criteria, const solver_options<scalar_type>& options,
+        const error_weight<scalar_type>& weight)
+    {
+        m_chain = std::cref(chain);
+        m_target = target;
+        m_criteria = criteria;
+        m_weight = weight;
+        m_objective = options.objective;
+        m_length = options.characteristic_length;
+        m_restart_index = static_cast<int>(options.halton_seed);
+        reset_state(chain);
+
+        if (auto refused = refuse_setup(chain, target, q0, criteria); refused)
+        {
+            latch_refusal(*refused);
+            return;
+        }
+
+        m_best_q = q0;
+        m_reference_q = q0;
+        setup_policies(options.halton_seed);
+        latch_policy_refusal();
+    }
+
     /// Everything setup() establishes before a policy is touched, so a rejected
     /// call leaves neither a half-configured policy nor the previous solve's
     /// convergence flag, iterate and counters readable.
@@ -246,7 +272,7 @@ private:
         const Eigen::MatrixBase<Derived>& q0,
         const convergence_criteria<scalar_type>& criteria) const
     {
-        if (auto refused = cartan::detail::setup_refusal(chain, target, q0, criteria, {}); refused)
+        if (auto refused = cartan::detail::setup_refusal(chain, target, q0, criteria, {}, m_weight); refused)
         {
             return refused;
         }
@@ -485,28 +511,41 @@ private:
         return s != ik_status::running && s != ik_status::converged;
     }
 
-    template <std::size_t... Is>
-    void setup_remaining_policies(
-        const chain_type& chain,
-        const se3<scalar_type>& target,
-        const convergence_criteria<scalar_type>& criteria,
-        unsigned int halton_seed_offset,
-        std::index_sequence<Is...>)
+    void setup_policies(unsigned int halton_seed_offset)
     {
-        (setup_policy<Is + 1>(chain, target, criteria, halton_seed_offset, Is), ...);
+        m_policies_configured = true;
+        setup_policy<0>(m_reference_q);
+        if constexpr (sizeof...(Policies) > 1)
+        {
+            setup_remaining_policies(halton_seed_offset, std::make_index_sequence<sizeof...(Policies) - 1>{});
+        }
     }
 
-    template <std::size_t I>
-    void setup_policy(
-        const chain_type& chain,
-        const se3<scalar_type>& target,
-        const convergence_criteria<scalar_type>& criteria,
-        unsigned int halton_seed_offset,
-        std::size_t policy_index)
+    template <std::size_t... Is>
+    void setup_remaining_policies(unsigned int halton_seed_offset, std::index_sequence<Is...>)
     {
-        auto seed = halton_seed_generator<chain_type>{chain, m_reference_q}(
-            static_cast<int>(policy_index + halton_seed_offset));
-        std::get<I>(m_policies).setup(chain, target, seed, criteria);
+        (setup_policy<Is + 1>(halton_seed_at(static_cast<int>(Is + halton_seed_offset))), ...);
+    }
+
+    /// Every start goes through here. The plain branch can only drop the unit
+    /// weight, because the weighted setup() is constrained on every policy.
+    template <std::size_t I>
+    void setup_policy(const position_type& seed)
+    {
+        auto& policy = std::get<I>(m_policies);
+        if constexpr (cartan::detail::weighted_setup_policy<std::tuple_element_t<I, std::tuple<Policies...>>, chain_type>)
+        {
+            policy.setup(m_chain->get(), m_target, seed, m_criteria, m_weight);
+        }
+        else
+        {
+            policy.setup(m_chain->get(), m_target, seed, m_criteria);
+        }
+    }
+
+    position_type halton_seed_at(int index) const
+    {
+        return halton_seed_generator<chain_type>{m_chain->get(), m_reference_q}(index);
     }
 
     /// `min_joint_distance` measures to the turn nearest the seed, so that is the
@@ -528,8 +567,7 @@ private:
     void start_again()
         requires (sizeof...(Policies) == 1)
     {
-        const position_type seed = halton_seed_generator<chain_type>{m_chain->get(), m_reference_q}(m_restart_index++);
-        std::get<0>(m_policies).setup(m_chain->get(), m_target, seed, m_criteria);
+        setup_policy<0>(halton_seed_at(m_restart_index++));
         m_parked[0] = false;
     }
 
@@ -578,6 +616,7 @@ private:
     std::optional<std::reference_wrapper<const chain_type>> m_chain{};
     se3<scalar_type> m_target{se3<scalar_type>::identity()};
     convergence_criteria<scalar_type> m_criteria{};
+    error_weight<scalar_type> m_weight{};
     position_type m_best_q;
     position_type m_reference_q;
     cartan::detail::candidate_selection<scalar_type, joints> m_selection{};

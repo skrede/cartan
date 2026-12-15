@@ -120,12 +120,31 @@ void setup(
     const Eigen::MatrixBase<Derived>& q0,
     const convergence_criteria<scalar_type>& criteria,
     const solver_options<scalar_type>& options = {});
+
+template <typename Derived>
+void setup(
+    const chain_type& chain,
+    const se3<scalar_type>& target,
+    const Eigen::MatrixBase<Derived>& q0,
+    const convergence_criteria<scalar_type>& criteria,
+    const solver_options<scalar_type>& options,
+    const error_weight<scalar_type>& weight)
+    requires (cartan::detail::weighted_setup_policy<Policies, chain_type> && ...);
 ```
 
 Initialize with chain, target pose, seed configuration, convergence
 criteria, and optional racing options. For multi-policy runners, the
 first policy receives the user's `q0`; remaining policies receive
 deterministic Halton seeds within joint limits.
+
+The second overload also takes an [`error_weight`](#error_weight), after the
+options, so a caller without options writes `{}` for them. Every policy applies the
+weight, in its first start and in every later one the runner makes. Of cartan's own
+policies, `newton_raphson`, `lbfgsb`, `projected_lm` and a `restart_wrapper` around one
+of them accept a weight. On a runner that holds a policy without a weighted `setup()`,
+such as `lm` or `dls`, alone or in a race, the call does not compile. A malformed
+weight is refused before any policy is set up. A later `setup()` without a weight uses
+the unit weight again.
 
 ### step
 
@@ -870,16 +889,20 @@ orientation components can be weighted independently for tasks where
 one dominates the other. The default (all-ones) gives equal weight to
 all components.
 
-A weight is supplied through the five-argument `setup()` overload, which
+A policy takes a weight through a five-argument `setup()` overload, which
 `newton_raphson`, `lbfgsb` and `projected_lm` provide; those three apply it
 throughout their step mathematics. Policies without that overload do not
-accept a weight, and `restart_wrapper` offers the overload only when its
-inner policy does, so passing one where it cannot be honored fails to
-compile rather than being ignored. The weight steers the step; the
-convergence gate always reads the raw component norms. A negative component is
-refused at `setup()` as `invalid_tolerance`, and a NaN or infinite one as
-`non_finite_input`, which is tested first. Zero is legal and drops that component
-from the step.
+accept a weight. `restart_wrapper` offers the overload only when its
+inner policy does, and [`basic_ik_runner::setup()`](#setup) and
+[`exhaustive_ik_runner::solve()`](#exhaustive_ik_runner) take a weight as their
+last argument only when every policy they hold does, so passing one where it
+cannot be honored fails to compile rather than being ignored.
+
+The weight steers the step; the convergence gate always reads the raw component
+norms. Every reported residual is the raw one, so `min_error_norm` ranks on it too.
+A negative component is refused at `setup()` as `invalid_tolerance`, and a NaN or
+infinite one as `non_finite_input`, which is tested first. Zero is legal and drops
+that component from the step.
 
 ## Solvers
 
@@ -1076,6 +1099,32 @@ class exhaustive_ik_runner;
 Collects all valid IK solutions for a given target via multi-start
 enumeration, deduplicating by joint-space proximity.
 
+<!-- cartan:unbuilt kind=declaration -->
+```cpp
+template <typename Derived>
+exhaustive_result<scalar_type, joints> solve(
+    const Chain& chain,
+    const se3<scalar_type>& target,
+    const Eigen::MatrixBase<Derived>& seed,
+    const convergence_criteria<scalar_type>& criteria,
+    const exhaustive_options<scalar_type>& options = {});
+
+template <typename Derived>
+exhaustive_result<scalar_type, joints> solve(
+    const Chain& chain,
+    const se3<scalar_type>& target,
+    const Eigen::MatrixBase<Derived>& seed,
+    const convergence_criteria<scalar_type>& criteria,
+    const exhaustive_options<scalar_type>& options,
+    const error_weight<scalar_type>& weight)
+    requires detail::weighted_setup_policy<Policy, Chain>;
+```
+
+The second overload solves every restart with the given
+[`error_weight`](#error_weight), and does not compile for a policy that takes none. A
+solution still has to meet the raw tolerances. `solve()` refuses a NaN or infinite
+weight as `non_finite_input` and a negative one as `invalid_tolerance`.
+
 ### exhaustive_options
 
 <!-- cartan:unbuilt kind=declaration -->
@@ -1121,9 +1170,10 @@ struct exhaustive_result
 ```
 
 `failure` is engaged only when the enumeration was refused before it could run:
-a NaN, infinite or negative tolerance in the criteria or in `dedup_tolerance`, a
+a NaN, infinite or negative error weight, a NaN, infinite or negative tolerance in
+the criteria or in `dedup_tolerance`, a
 zero, negative or non-finite `characteristic_length`, a seed of the wrong length,
-or a nonfinite seed or target. Tolerances and the length are checked
+or a nonfinite seed or target. The weight, the tolerances and the length are checked
 before the first restart, so a refused one reports `restarts_attempted` 0; a
 refused seed or target is found at the first restart and reports 1. The runner
 returns at once in either case rather than working through the remaining seeds.
