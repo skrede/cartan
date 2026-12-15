@@ -115,7 +115,8 @@ For the other objectives (`min_error_norm`, `min_joint_distance`,
 `max_manipulability`, `max_isotropy`), all policies run to completion and the
 best is selected, on one definition of the objective's metric shared with the
 single-policy path. The winning candidate's metric is reported on the result
-together with the objective it was computed under.
+together with the objective it was computed under, and `candidates_ranked` says how
+many converged candidates were compared.
 
 Every policy in the pack must agree on `chain_type`, `scalar_type` and `joints`; the runner
 enforces this with a `static_assert`, so a mismatched mix fails to compile

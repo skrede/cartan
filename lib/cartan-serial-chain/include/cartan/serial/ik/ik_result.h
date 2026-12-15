@@ -22,6 +22,8 @@ namespace cartan
 /// `selection_metric` is the value the winning candidate was ranked on, under
 /// `selection_objective`. It is absent where the objective ranks nothing, which
 /// is the `speed` case, so an unranked win reads as absent rather than as zero.
+/// `candidates_ranked` counts the converged candidates with a defined metric that
+/// were compared, so it is 0 under `speed`.
 template <typename Scalar = double, int N = dynamic>
 struct ik_result
 {
@@ -33,6 +35,7 @@ struct ik_result
     int solver_index{};
     std::optional<Scalar> selection_metric{};
     ik_objective selection_objective{ik_objective::speed};
+    int candidates_ranked{};
 };
 
 /// IK error containing failure diagnostics. Every numeric payload field defaults

@@ -155,14 +155,25 @@ cartan::expected<ik_result<scalar_type, joints>, ik_error<scalar_type, joints>>
 solve();
 ```
 
-Convenience method: drives the runner until convergence or the work-unit
-cap is hit. `step()`, `step_n()` and `solve()` share one charging path, so
-all three accumulate `units_consumed` against
-`convergence_criteria::max_total_work_units`, stop once it is spent, and
-latch a terminal status before returning. A multi-policy round-robin tick
-is atomic and bills the sum of its policies' units, so the last tick can
-carry the accumulator past the cap by at most one unit per still-active
-policy.
+Convenience method: drives the runner until the solve ends. `step()`, `step_n()`
+and `solve()` share one charging path, so all three accumulate `units_consumed`
+against `convergence_criteria::max_total_work_units`, stop once it is spent, and
+latch a terminal status before returning. A multi-policy round-robin tick is
+atomic and bills the sum of its policies' units, so the last tick can carry the
+accumulator past the cap by at most one unit per still-active policy.
+
+The three entry points give one answer under every objective: a runner stepped
+until it no longer reads `running` holds the same configuration, metric, status,
+residual and unit count, bit for bit, as one that was solved.
+
+When a solve with a single policy ends depends on the objective:
+
+- Under `speed` the policy's first terminal status ends it, converged or failed.
+- Under every other objective the policy starts again from a fresh Halton seed after
+  each convergence, and after each start that ended `stalled`, `diverged`,
+  `iteration_limit` or `joint_limit_hit`, until the budget is spent. An abort or a
+  refused setup ends the solve at once, because no other seed would change it, and
+  so does a start that bills no work.
 
 ### Query methods
 
@@ -181,8 +192,9 @@ Once a solve has ended, `status()` names the same reason as `ik_error::reason`.
 
 `policy_statuses()` holds each policy's own status, in the order the policies were
 given, and allocates nothing. A policy that a race stopped early still reads
-`running`. While the runner's own refusal stands, and before the first `setup()`,
-no policy has been configured and every entry reads the runner's status.
+`running`, and a single policy that starts again reads the status of its latest
+start. While the runner's own refusal stands, and before the first `setup()`, no
+policy has been configured and every entry reads the runner's status.
 
 `setup()` also reads the status of every policy it has configured. If one refused
 its setup, the runner latches the first refusal in that order, and no policy is
@@ -463,11 +475,12 @@ enum class ik_objective
 };
 ```
 
-Controls multi-policy racing selection. `speed` stops at the first
-converging policy; the other objectives keep all policies running and
-select the best converged result by min error norm, min joint-space
-displacement from the seed configuration, max manipulability
-(`product of singular values`), or max isotropy (`sigma_min / sigma_max`).
+Controls which converged candidate a runner returns. `speed` stops at the first
+one; the other objectives let every policy of a race run to its end, or a single
+policy start again until the budget is spent, and select the best candidate by min
+error norm, min joint-space displacement from the seed configuration, max
+manipulability (`product of singular values`), or max isotropy
+(`sigma_min / sigma_max`).
 
 Each objective has one definition, read by both the single-policy and the
 racing selection paths. The two Jacobian measures divide the body Jacobian's
@@ -494,6 +507,11 @@ metric. Every other objective returns the angle the solver converged at.
 The winning candidate's metric is reported on `ik_result::selection_metric`
 together with the objective it was computed under. Under `speed` nothing is
 ranked and the metric is absent.
+
+Metrics are compared exactly, without a tolerance. Of two equal ones, the policy
+listed first wins in a race, whichever converged first, and the candidate found
+first wins where a single policy starts again. A converged candidate whose metric is
+undefined is returned only if no candidate with a metric was found.
 
 ### ik_failure
 
@@ -615,16 +633,23 @@ struct ik_result
     int solver_index{};
     std::optional<Scalar> selection_metric{};
     ik_objective selection_objective{ik_objective::speed};
+    int candidates_ranked{};
 };
 ```
 
 Successful IK outcome. `final_error_norm` is the residual measured at
 `solution` and not at any other configuration the solve passed through: under a
-non-`speed` objective a single-policy runner re-seeds after every convergence, so the policy
-holding the last restart's residual is generally not the one that produced the
-winner. `solver_index` identifies which policy produced the solution in
-multi-policy racing. `selection_metric` is the value that candidate was ranked
-on under `selection_objective`, and is absent where the objective ranks nothing.
+non-`speed` objective a single policy starts again after every convergence and every
+failure, so the residual of its last start is generally not the winner's.
+`solver_index` identifies which policy produced the solution in multi-policy
+racing. `selection_metric` is the value that candidate was ranked on under
+`selection_objective`, and is absent where the objective ranks nothing.
+
+`candidates_ranked` is the number of converged candidates with a defined metric that
+were compared to choose `solution`. For a single policy it counts the starts that
+converged within the budget, in a race it is at most one per policy, and under
+`speed` it is 0. Two starts that reached the same configuration count twice. The
+number of starts attempted is not reported.
 
 ### ik_error
 
@@ -642,11 +667,13 @@ struct ik_error
 Failure diagnostic. `reason`, `last_q` and `last_error_norm` describe one attempt,
 the one with the lowest residual: how it ended, its configuration, and the
 residual there. In a race, policies that failed and policies still running when
-the budget ran out compete for it on equal terms. Of two equal residuals the
-attempt that ended first is reported, and within one round-robin the policy listed
-first. A NaN residual loses to any number. After an abort `reason` is `aborted`
-whatever the attempt was doing, and a candidate that had already converged is
-reported ahead of the failed attempts.
+the budget ran out compete for it on equal terms. Where a single policy starts
+again, so do all its starts, and the reason is that of the best one although the
+whole budget was spent. Of two equal residuals the attempt that ended first is
+reported, and within one round-robin the policy listed first. A NaN residual loses
+to any number. After an abort `reason` is `aborted` whatever the attempt was doing,
+and a candidate that had already converged is reported ahead of the failed
+attempts.
 
 Both numeric fields default to a NaN poison, so a refused setup -- which measured
 neither -- reports them as unmeasured rather than as a home pose at an enormous
