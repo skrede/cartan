@@ -1,7 +1,7 @@
 /// @file error_weight_refusal_test.cpp
 /// @brief Every weighted setup refuses a NaN or infinite error weight with
-///        non_finite_input before any attempt, and accepts a negative weight,
-///        which every consumer reads squared, as its magnitude.
+///        non_finite_input and a negative one with invalid_tolerance before any
+///        attempt, and admits a zero of either sign.
 
 #include "../support/kinematics_helpers.h"
 
@@ -82,15 +82,46 @@ TEMPLATE_LIST_TEST_CASE("A NaN or infinite error weight is refused before any at
     }
 }
 
-TEMPLATE_LIST_TEST_CASE("A negative error weight steps exactly as its magnitude", "[ik][weight][refusal]", policies)
+TEMPLATE_LIST_TEST_CASE("A negative error weight is refused before any attempt", "[ik][weight][refusal]", policies)
 {
     using S          = typename TestType::scalar_type;
     const auto chain = cartan::fixtures::make_ur3e_chain<S>();
-    TestType negative;
-    TestType positive;
-    auto from_negative = first_steps(negative, chain, weight_with(1, S(-2)));
-    auto from_positive = first_steps(positive, chain, weight_with(1, S(2)));
-    CHECK(from_negative.status == from_positive.status);
-    CHECK(from_negative.metrics.units_consumed == from_positive.metrics.units_consumed);
-    CHECK(negative.solution() == positive.solution());
+    for (int component = 0; component < 6; ++component)
+    {
+        CAPTURE(component);
+        TestType policy;
+        auto stepped = first_steps(policy, chain, weight_with(component, S(-1)));
+        CHECK(stepped.status == cartan::ik_status::invalid_tolerance);
+        CHECK(stepped.metrics.units_consumed == 0);
+    }
+}
+
+TEMPLATE_LIST_TEST_CASE("A NaN beside a negative error weight is reported as non-finite", "[ik][weight][refusal]", policies)
+{
+    using S          = typename TestType::scalar_type;
+    const auto chain = cartan::fixtures::make_ur3e_chain<S>();
+    for (int negative : {0, 5})
+    {
+        auto weight                  = weight_with(negative, S(-1));
+        weight.weights(5 - negative) = std::numeric_limits<S>::quiet_NaN();
+        TestType policy;
+        auto stepped = first_steps(policy, chain, weight);
+        CHECK(stepped.status == cartan::ik_status::non_finite_input);
+        CHECK(stepped.metrics.units_consumed == 0);
+    }
+}
+
+TEMPLATE_LIST_TEST_CASE("A zero error weight of either sign is admitted", "[ik][weight][refusal]", policies)
+{
+    using S                   = typename TestType::scalar_type;
+    using weight_t            = cartan::error_weight<S>;
+    const auto chain          = cartan::fixtures::make_ur3e_chain<S>();
+    const weight_t all_zero   = {cartan::vector6<S>::Zero()};
+    const weight_t minus_zero = weight_with(2, -S(0));
+    for (const auto& weight : {all_zero, minus_zero})
+    {
+        TestType policy;
+        policy.setup(chain, near_target(chain), position_t<S>::Zero(), cartan::convergence_criteria<S>{}, weight);
+        CHECK(policy.step(chain, 0).status == cartan::ik_status::running);
+    }
 }

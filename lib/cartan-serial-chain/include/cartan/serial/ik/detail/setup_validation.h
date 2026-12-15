@@ -52,10 +52,24 @@ cartan::expected<void, ik_status> validate_solve_inputs(
     return {};
 }
 
+/// Finiteness is tested before the sign, so a negative infinity is reported as
+/// non-finite. Zero is admitted: it drops that component from the step.
+template <typename Scalar>
+std::optional<ik_status> weight_refusal(const error_weight<Scalar>& weight)
+{
+    if (!weight.weights.allFinite())
+    {
+        return ik_status::non_finite_input;
+    }
+    if ((weight.weights.array() < Scalar(0)).any())
+    {
+        return ik_status::invalid_tolerance;
+    }
+    return std::nullopt;
+}
+
 /// The status a setup latches, in the order a caller can act on it: a malformed
 /// input, then a malformed convergence criterion, then a malformed policy option.
-/// A negative weight is accepted: every consumer reads a weight squared, so its
-/// sign cannot change a solve.
 template <typename Chain, typename Scalar, typename Policy, typename Vector>
 std::optional<ik_status> setup_refusal(
     const Chain& chain,
@@ -69,9 +83,9 @@ std::optional<ik_status> setup_refusal(
     {
         return held.error();
     }
-    if (!weight.weights.allFinite())
+    if (auto refused = weight_refusal(weight); refused)
     {
-        return ik_status::non_finite_input;
+        return refused;
     }
     return tolerance_refusal(criteria, option_tolerances);
 }

@@ -52,7 +52,7 @@ struct no_enforce_limits
 };
 
 template <typename Chain, typename Scalar, int Joints>
-struct handwritten_policy
+struct statusless_policy
 {
     using chain_type = Chain;
     using scalar_type = Scalar;
@@ -76,6 +76,12 @@ struct handwritten_policy
     void abort();
 };
 
+template <typename Chain, typename Scalar, int Joints>
+struct handwritten_policy : statusless_policy<Chain, Scalar, Joints>
+{
+    cartan::ik_status status() const;
+};
+
 using fixed6 = cartan::kinematic_chain<double, 6>;
 using dynamic_double = cartan::kinematic_chain<double, cartan::dynamic>;
 using dynamic_float = cartan::kinematic_chain<float, cartan::dynamic>;
@@ -89,6 +95,7 @@ static_assert(!cartan::solve_policy<cartan::lm<fixed6, no_enforce_limits>>);
 static_assert(!cartan::solve_policy<handwritten_policy<int_axes_chain, double, 6>>);
 static_assert(!cartan::solve_policy<handwritten_policy<fixed6, float, 6>>);
 static_assert(!cartan::solve_policy<handwritten_policy<fixed6, double, 5>>);
+static_assert(!cartan::solve_policy<statusless_policy<fixed6, double, 6>>);
 
 static_assert(cartan::chain<well_shaped_chain>);
 static_assert(cartan::chain<fixed6>);

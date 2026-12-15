@@ -81,6 +81,7 @@ void expect_wrapper_refused(Wrapper wrapper, const spp::convergence_criteria<typ
     using S          = typename Wrapper::scalar_type;
     const auto chain = spp::fixtures::make_ur3e_chain<S>();
     wrapper.setup(chain, near_target(chain), position_t<S>::Zero(), criteria, weight...);
+    CHECK(wrapper.status() == status);
 
     const auto stepped = wrapper.step(chain, 200);
     CHECK(stepped.status == status);

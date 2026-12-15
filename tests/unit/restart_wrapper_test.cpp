@@ -4,6 +4,7 @@
 #include <cartan/serial/ik/basic_ik_runner.h>
 #include <cartan/serial/ik/wrapper/restart_wrapper.h>
 #include <cartan/serial/ik/solver/lm.h>
+#include <cartan/serial/ik/detail/limit_enforcement.h>
 
 #include <cartan/types.h>
 
@@ -20,6 +21,7 @@
 #include "../fixtures/chain_factories.h"
 
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/generators/catch_generators.hpp>
 
 #include <cmath>
 #include <limits>
@@ -101,6 +103,7 @@ TEST_CASE("restart_wrapper trivial convergence", "[ik][restart]")
     auto status = run_stepper(stepper, chain, 2000);
 
     REQUIRE(status == spp::ik_status::converged);
+    REQUIRE(stepper.status() == spp::ik_status::converged);
 
     auto fk_sol = spp::testing::fk_at(chain, stepper.solution());
     auto err = (fk_sol.end_effector.inverse() * target).log();
@@ -326,6 +329,7 @@ TEST_CASE("restart_wrapper step after abort short-circuits", "[ik][restart]")
 
     stepper.setup(chain, target, q0, criteria);
     stepper.abort();
+    REQUIRE(stepper.status() == spp::ik_status::aborted);
 
     auto r = stepper.step(chain, 5);
     REQUIRE(r.status == spp::ik_status::aborted);
@@ -443,4 +447,37 @@ TEST_CASE("restart_wrapper weighted setup restarts and progresses", "[ik][restar
     // finite best error via the weighted setup/restart branches.
     REQUIRE(stepper.iterations() > criteria.max_iterations_per_attempt);
     REQUIRE(std::isfinite(stepper.error_norm()));
+}
+
+// The target's elbow angle is fixed by the wrist-center distance, so an elbow
+// limited to [-1, 1] leaves the pose reachable only outside the box.
+TEST_CASE("restart_wrapper status, configuration and residual describe one attempt", "[ik][restart]")
+{
+    auto ur3e = spp::fixtures::make_ur3e_chain<double>();
+    auto limits = ur3e.limits();
+    limits[2] = spp::testing::limits(-1.0, 1.0);
+    const spp::kinematic_chain<double, 6> chain(ur3e.home(), ur3e.axes(), limits);
+    const Eigen::Vector<double, 6> q_outside{{0.2, -0.3, 2.0, -0.2, 0.3, 0.1}};
+    const auto target = spp::testing::fk_at(chain, q_outside).end_effector;
+
+    const int restarts = GENERATE(0, 2);
+    spp::restart_wrapper<spp::kinematic_chain<double, 6>, spp::lm<spp::kinematic_chain<double, 6>>>::options opts{restarts};
+    spp::restart_wrapper<spp::kinematic_chain<double, 6>, spp::lm<spp::kinematic_chain<double, 6>>> stepper(opts);
+    CHECK(stepper.status() == spp::ik_status::not_initialized);
+    stepper.setup(chain, target, q_outside, {});
+    auto last = stepper.step(chain, 1);
+    CHECK(last.status == (restarts > 0 ? spp::ik_status::running : spp::ik_status::joint_limit_hit));
+    for (int i = 0; i < 1000 && last.status == spp::ik_status::running; ++i)
+    {
+        CHECK(stepper.status() == spp::ik_status::running);
+        last = stepper.step(chain, 1);
+    }
+
+    const bool inside = spp::detail::within_limits(stepper.solution(), chain, spp::detail::default_feasibility_tol<double>());
+    const auto reached = spp::testing::fk_at(chain, stepper.solution()).end_effector;
+    CHECK(inside == (restarts > 0));
+    CHECK(inside == (stepper.status() != spp::ik_status::joint_limit_hit));
+    CHECK(last.status == stepper.status());
+    CHECK(last.metrics.error_norm == stepper.error_norm());
+    CHECK(std::abs((reached.inverse() * target).log().norm() - stepper.error_norm()) < 1e-9);
 }

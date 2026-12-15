@@ -85,9 +85,8 @@ inline bool terminated(ik_status status)
     return status != ik_status::not_initialized && status != ik_status::running;
 }
 
-/// Only what solve_policy guarantees is read. A concrete solver also carries a
-/// status() accessor, but the wrappers composed from one do not, so a drive that
-/// reads it covers the policies and refuses the forms built on them.
+/// Only what solve_policy guarantees is read: the status step() returns, the
+/// error norm and the iteration count.
 ///
 /// A policy whose setup() refused latches the refusal and returns from step()
 /// without entering its body; the three reads below all pass in that state, the

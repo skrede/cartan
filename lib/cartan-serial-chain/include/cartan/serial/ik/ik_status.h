@@ -60,11 +60,11 @@ constexpr const char* message(ik_status status)
     case ik_status::dimension_mismatch:
         return "Seed is not a vector of the chain's joint count";
     case ik_status::non_finite_input:
-        return "Seed, target, tolerance or solver option contains a NaN or infinite value";
+        return "Seed, target, error weight, tolerance or solver option contains a NaN or infinite value";
     case ik_status::unsupported_configuration:
         return "Selection objective is not defined for this chain or characteristic length";
     case ik_status::invalid_tolerance:
-        return "A tolerance or solver option is negative";
+        return "A tolerance, error weight or solver option is negative";
     }
     return "Unknown ik_status";
 }
@@ -124,11 +124,11 @@ constexpr const char* message(ik_failure failure)
     case ik_failure::dimension_mismatch:
         return "Seed is not a vector of the chain's joint count";
     case ik_failure::non_finite_input:
-        return "Seed, target, tolerance or solver option contains a NaN or infinite value";
+        return "Seed, target, error weight, tolerance or solver option contains a NaN or infinite value";
     case ik_failure::unsupported_configuration:
         return "Selection objective is not defined for this chain or characteristic length";
     case ik_failure::invalid_tolerance:
-        return "A tolerance or solver option is negative";
+        return "A tolerance, error weight or solver option is negative";
     }
     return "Unknown ik_failure";
 }

@@ -289,6 +289,7 @@ concept solve_policy = requires
         typename joint_state<typename S::scalar_type, S::joints>::position_type>;
     { s.error_norm() } -> std::convertible_to<typename S::scalar_type>;
     { s.iterations() } -> std::convertible_to<int>;
+    { s.status() } -> std::convertible_to<ik_status>;
     { s.abort() };
 };
 
@@ -306,6 +307,10 @@ by the concept instead of failing inside the runner. The `step(chain, int N) -> 
 the solver for up to `N` algorithmic work units forward and returns the
 status plus the metrics (`units_consumed`, `error_norm`). The runner
 accumulates `units_consumed` against `convergence_criteria::max_total_work_units`.
+
+`status()` reports the refusal latched by `setup()`, `running` while work
+remains, and otherwise the terminal status of the attempt that `solution()`
+describes.
 
 ### step_one helper
 
@@ -399,9 +404,9 @@ and consumes no work units instead of reading a default-constructed joint
 vector, and every policy's work loop refuses to run from a latched terminal
 status.
 
-`setup()` returns `void`, so it reports a rejected seed, target or error weight by
-latching `dimension_mismatch` or `non_finite_input`, a rejected tolerance or option by
-latching `non_finite_input` or `invalid_tolerance`, and `basic_ik_runner` reports a
+`setup()` returns `void`, so it reports a rejected seed or target by latching
+`dimension_mismatch` or `non_finite_input`, a rejected tolerance, error weight or
+option by latching `non_finite_input` or `invalid_tolerance`, and `basic_ik_runner` reports a
 selection it cannot rank by latching `unsupported_configuration`. Every solve policy validates its
 arguments this way, as do `basic_ik_runner`, `restart_wrapper` and
 `exhaustive_ik_runner`, so a solve driven straight through a policy, rather than
@@ -477,8 +482,8 @@ Failure reason reported in `ik_error`. The last five name a solve that was
 refused before it ran: `solve()` without a preceding `setup()`, a seed that is
 not a vector of the chain's joint count, a seed, target, error weight, tolerance
 or solver option holding a NaN or an infinity, a selection objective the chain or the
-characteristic length leaves undefined, and a negative tolerance or solver
-option.
+characteristic length leaves undefined, and a negative tolerance, error weight or
+solver option.
 
 `message()` returns a static diagnostic string; it allocates nothing.
 
@@ -792,10 +797,10 @@ throughout their step mathematics. Policies without that overload do not
 accept a weight, and `restart_wrapper` offers the overload only when its
 inner policy does, so passing one where it cannot be honored fails to
 compile rather than being ignored. The weight steers the step; the
-convergence gate always reads the raw component norms. A NaN or infinite weight
-is refused at `setup()` as `non_finite_input`. A negative weight is accepted and
-acts as its magnitude, because the objective and every step read the weight
-squared.
+convergence gate always reads the raw component norms. A negative component is
+refused at `setup()` as `invalid_tolerance`, and a NaN or infinite one as
+`non_finite_input`, which is tested first. Zero is legal and drops that component
+from the step.
 
 ## Solvers
 
@@ -921,12 +926,20 @@ well-formed `setup()` clears the latch, so a wrapper that refused one call is
 still usable. `converged()`, `solution()` and `error_norm()` read through the
 same latch: a refused setup ran no attempt, so they report `false`, a
 NaN-poisoned configuration and a NaN error norm rather than the previous
-solve's answer. The best damping parameter (lambda)
-from near-miss attempts is preserved across restarts for warm-starting
+solve's answer, and `status()` reports the refusal. The best damping parameter
+(lambda) from near-miss attempts is preserved across restarts for warm-starting
 (when the inner policy supports `set_lambda()`/`lambda()`). Budgets via
 the work-unit contract: the restart event itself charges zero additional
 units beyond the inner attempt that triggered it; only the underlying
 iterations bill.
+
+When its restarts are spent the wrapper returns the best attempt it retained: a
+feasible attempt beats an infeasible one, and among equally feasible attempts the
+lower residual wins. `status()`, `solution()`, `error_norm()` and the last `step()`
+result all describe that attempt. For a pose reachable only outside the joint
+limits the wrapper therefore reports a feasible attempt's own failure, such as
+`stalled`, with its residual, and not `joint_limit_hit`, unless no attempt ended
+inside the limits.
 
 Wrap a policy that does not restart itself (`lm`, `dls`, `newton_raphson`,
 `lbfgsb`); `projected_lm` already restarts internally, so wrapping it changes

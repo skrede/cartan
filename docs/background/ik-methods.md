@@ -274,6 +274,7 @@ concept solve_policy = requires(S& s, ...) {
     { s.solution() };
     { s.error_norm() };
     { s.iterations() };
+    { s.status() };
     { s.abort() };
 };
 ```
