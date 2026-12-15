@@ -17,6 +17,7 @@
 #include "cartan/serial/ik/ik_status.h"
 #include "cartan/serial/ik/detail/convergence.h"
 #include "cartan/serial/ik/concepts/solve_concept.h"
+#include "cartan/serial/ik/detail/attempt_outcome.h"
 #include "cartan/serial/ik/detail/setup_validation.h"
 #include "cartan/serial/ik/detail/selection_metrics.h"
 #include "cartan/serial/ik/solver/detail/halton_seed_generator.h"
@@ -110,12 +111,13 @@ public:
 
         if (auto refused = refuse_setup(chain, target, q0, criteria); refused)
         {
-            m_status = *refused;
+            latch_refusal(*refused);
             return;
         }
 
         m_best_q = q0;
         m_reference_q = q0;
+        m_policies_configured = true;
         std::get<0>(m_policies).setup(chain, target, m_reference_q, criteria);
 
         if constexpr (sizeof...(Policies) > 1)
@@ -123,6 +125,7 @@ public:
             setup_remaining_policies(chain, target, criteria, options.halton_seed,
                 std::make_index_sequence<sizeof...(Policies) - 1>{});
         }
+        latch_policy_refusal();
     }
 
     /// Deleted rvalue overload: the runner borrows the chain without owning it,
@@ -185,14 +188,17 @@ public:
         {
             return std::numeric_limits<scalar_type>::quiet_NaN();
         }
+        if (m_best_error_norm)
+        {
+            return *m_best_error_norm;
+        }
         if constexpr (sizeof...(Policies) == 1)
         {
-            return m_best_error_norm.value_or(std::get<0>(m_policies).error_norm());
+            return std::get<0>(m_policies).error_norm();
         }
         else
         {
-            const int selected = selected_index(std::index_sequence_for<Policies...>{});
-            if (selected >= 0)
+            if (const int selected = selected_index(std::index_sequence_for<Policies...>{}); selected >= 0)
             {
                 return m_results[static_cast<std::size_t>(selected)]->error_norm;
             }
@@ -203,6 +209,18 @@ public:
     int iterations() const { return m_total_iterations; }
     const position_type& current_q() const { return m_best_q; }
     ik_status status() const { return m_status; }
+
+    /// A policy that a race stopped early still reads running.
+    std::array<ik_status, sizeof...(Policies)> policy_statuses() const
+    {
+        std::array<ik_status, sizeof...(Policies)> statuses;
+        statuses.fill(m_status);
+        if (m_policies_configured)
+        {
+            std::apply([&](const Policies&... policies) { statuses = {policies.status()...}; }, m_policies);
+        }
+        return statuses;
+    }
 
     /// Abort interrupts a solve that is running and nothing else. There is no
     /// terminal state a caller can abort out of: latching over one would replace
@@ -217,6 +235,8 @@ public:
         {
             return;
         }
+        // An aborted policy need not keep its iterate, so the outcome is settled first.
+        settle();
         abort_all(std::index_sequence_for<Policies...>{});
         m_status = ik_status::aborted;
     }
@@ -228,7 +248,6 @@ private:
         scalar_type error_norm{};
         std::optional<scalar_type> metric{};
         int iterations{};
-        bool converged{false};
     };
 
     /// Everything setup() establishes before a policy is touched, so a rejected
@@ -246,6 +265,26 @@ private:
             return refused;
         }
         return cartan::detail::characteristic_length_refusal(m_length);
+    }
+
+    /// A refused solve measured nothing. The poison carries the chain's joint
+    /// count, so its size stays readable on a dynamic chain.
+    void latch_refusal(ik_status status)
+    {
+        m_status = status;
+        m_best_q = detail::poison_joint_position<scalar_type, joints>(m_chain->get().num_joints());
+    }
+
+    /// Read before the first step: under `speed` another policy may converge
+    /// before the refused one is ever stepped, and would hide the caller's error.
+    void latch_policy_refusal()
+    {
+        const auto statuses = policy_statuses();
+        const auto refused = std::ranges::find_if(statuses, cartan::detail::is_setup_failure);
+        if (refused != statuses.end())
+        {
+            latch_refusal(*refused);
+        }
     }
 
     /// The single owner of the work-unit accumulator and of the total-budget
@@ -274,7 +313,7 @@ private:
 
         if (spent && m_status == ik_status::running)
         {
-            m_status = m_found_convergence ? ik_status::converged : ik_status::iteration_limit;
+            settle();
         }
 
         return {m_status, stepped.metrics};
@@ -292,11 +331,63 @@ private:
         }
     }
 
+    /// Ends a solve whose attempts may still be running. Each of those competes
+    /// with the finished ones as an attempt the budget cut short.
+    void settle()
+    {
+        if (!m_found_convergence)
+        {
+            record_running_attempts(std::index_sequence_for<Policies...>{});
+        }
+        latch_outcome();
+    }
+
+    template <std::size_t... Is>
+    void record_running_attempts(std::index_sequence<Is...>)
+    {
+        ((m_parked[Is] ? void() : record_failure(std::get<Is>(m_policies), ik_status::iteration_limit)), ...);
+    }
+
+    template <typename Policy>
+    void record_failure(const Policy& policy, ik_status status)
+    {
+        const scalar_type error_norm = policy.error_norm();
+        cartan::detail::keep_lowest_residual(
+            m_best_failure,
+            cartan::detail::attempt_outcome<scalar_type, joints>{status, policy.solution(), error_norm});
+    }
+
+    /// Every solve that ran ends here, so the accessors, the result and the error
+    /// all report the reason, configuration and residual of one attempt.
+    void latch_outcome()
+    {
+        if (!m_found_convergence)
+        {
+            m_status = m_best_failure->status;
+            m_best_q = m_best_failure->q;
+            m_best_error_norm = m_best_failure->error_norm;
+            return;
+        }
+
+        m_status = ik_status::converged;
+        if constexpr (sizeof...(Policies) > 1)
+        {
+            if (const int selected = selected_index(std::index_sequence_for<Policies...>{}); selected >= 0)
+            {
+                const auto& winner = *m_results[static_cast<std::size_t>(selected)];
+                m_best_q = winner.q;
+                m_best_error_norm = winner.error_norm;
+            }
+        }
+    }
+
     void reset_state(const chain_type& chain)
     {
         m_status = ik_status::running;
         m_best_metric = std::nullopt;
+        m_best_failure = std::nullopt;
         m_best_error_norm = std::nullopt;
+        m_policies_configured = false;
         m_total_iterations = 0;
         m_found_convergence = false;
         m_best_q = detail::poison_joint_position<scalar_type, joints>(chain.num_joints());
@@ -312,18 +403,17 @@ private:
         auto policy_status = inner.status;
         if (cartan::detail::is_setup_failure(policy_status))
         {
-            m_status = policy_status;
+            latch_refusal(policy_status);
             return inner;
         }
         if (policy_status == ik_status::converged)
         {
             return single_converged(inner);
         }
-        if (policy_status == ik_status::diverged ||
-            policy_status == ik_status::stalled ||
-            policy_status == ik_status::iteration_limit)
+        if (is_terminal(policy_status))
         {
-            m_status = m_found_convergence ? ik_status::converged : policy_status;
+            record_failure(std::get<0>(m_policies), policy_status);
+            latch_outcome();
             return {m_status, inner.metrics};
         }
         return inner;
@@ -338,9 +428,9 @@ private:
 
         if (m_objective == ik_objective::speed)
         {
-            m_status = ik_status::converged;
             m_best_q = q;
             m_best_error_norm = err;
+            latch_outcome();
             return inner;
         }
 
@@ -366,7 +456,7 @@ private:
 
         if (!any_running && !cartan::detail::is_setup_failure(m_status))
         {
-            m_status = m_found_convergence ? ik_status::converged : ik_status::iteration_limit;
+            latch_outcome();
         }
 
         return {m_status, {units, error_norm()}};
@@ -384,13 +474,18 @@ private:
         // result can stand in for, so the race ends on it.
         if (cartan::detail::is_setup_failure(ticked.status))
         {
-            m_status = ticked.status;
+            latch_refusal(ticked.status);
             m_early_stop = true;
             park_all();
         }
-        else if (ticked.status == ik_status::converged || is_terminal(ticked.status))
+        else if (ticked.status == ik_status::converged)
         {
-            park<I>(ticked.status == ik_status::converged);
+            park_converged<I>();
+        }
+        else if (is_terminal(ticked.status))
+        {
+            m_parked[I] = true;
+            record_failure(std::get<I>(m_policies), ticked.status);
         }
         else
         {
@@ -399,23 +494,19 @@ private:
     }
 
     template <std::size_t I>
-    void park(bool converged)
+    void park_converged()
         requires (sizeof...(Policies) > 1)
     {
         auto& policy = std::get<I>(m_policies);
-        const position_type q = converged ? returned_turn(policy.solution()) : policy.solution();
+        const position_type q = returned_turn(policy.solution());
         m_parked[I] = true;
         m_results[I].emplace(parked_result{
             .q = q,
             .error_norm = policy.error_norm(),
-            .metric = converged ? candidate_metric(q, policy.error_norm()) : std::nullopt,
-            .iterations = policy.iterations(),
-            .converged = converged
+            .metric = candidate_metric(q, policy.error_norm()),
+            .iterations = policy.iterations()
         });
-        if (converged)
-        {
-            record_convergence<I>();
-        }
+        record_convergence<I>();
     }
 
     template <std::size_t I>
@@ -568,8 +659,7 @@ private:
 
         auto check = [&]<std::size_t I>()
         {
-            if (m_results[I] && m_results[I]->converged
-                && cartan::detail::improves_on(m_objective, m_results[I]->metric, best_metric))
+            if (m_results[I] && cartan::detail::improves_on(m_objective, m_results[I]->metric, best_metric))
             {
                 best_metric = m_results[I]->metric;
                 best_index = static_cast<int>(I);
@@ -594,76 +684,12 @@ private:
         return result;
     }
 
-    cartan::expected<ik_result<scalar_type, joints>, ik_error<scalar_type, joints>> build_error()
+    cartan::expected<ik_result<scalar_type, joints>, ik_error<scalar_type, joints>> build_error() const
     {
-        ik_error<scalar_type, joints> err;
-
-        // A refused setup ran no iteration, so neither field was measured and
-        // both keep the poison: reading an iterate off a policy would hand back
-        // the previous solve's, a zero vector reads as the home configuration,
-        // and the largest representable residual reads as a measured distance.
-        // The iterate carries the chain's joint count so its size stays
-        // readable, which the type's own default cannot supply.
-        if (cartan::detail::is_setup_failure(m_status))
-        {
-            err.last_q = m_best_q;
-            err.reason = cartan::detail::failure_reason_for(m_status);
-            return cartan::unexpected(err);
-        }
-
-        if constexpr (sizeof...(Policies) == 1)
-        {
-            err.last_q = std::get<0>(m_policies).solution();
-            err.last_error_norm = std::get<0>(m_policies).error_norm();
-        }
-        else
-        {
-            scalar_type min_err = std::numeric_limits<scalar_type>::max();
-            int best_fail = 0;
-            for (std::size_t i = 0; i < sizeof...(Policies); ++i)
-            {
-                if (m_results[i] && m_results[i]->error_norm < min_err)
-                {
-                    min_err = m_results[i]->error_norm;
-                    best_fail = static_cast<int>(i);
-                }
-            }
-            if (m_results[static_cast<std::size_t>(best_fail)])
-            {
-                const auto& best = *m_results[static_cast<std::size_t>(best_fail)];
-                err.last_q = best.q;
-                err.last_error_norm = best.error_norm;
-            }
-            else
-            {
-                report_live_iterate(err, std::index_sequence_for<Policies...>{});
-            }
-        }
-
-        err.reason = cartan::detail::failure_reason_for(m_status);
-        return cartan::unexpected(err);
-    }
-
-    /// The lowest-residual live iterate, for a budget exhausted with every
-    /// policy still running: no policy parked, so those iterates are the only
-    /// configurations the solve measured. Reporting the seed instead would name
-    /// the configuration the solve started at as the one it failed at.
-    template <std::size_t... Is>
-    void report_live_iterate(ik_error<scalar_type, joints>& err, std::index_sequence<Is...>) const
-        requires (sizeof...(Policies) > 1)
-    {
-        scalar_type best = std::numeric_limits<scalar_type>::max();
-        auto check = [&]<std::size_t I>()
-        {
-            const auto& policy = std::get<I>(m_policies);
-            if (policy.error_norm() < best)
-            {
-                best = policy.error_norm();
-                err.last_q = policy.solution();
-                err.last_error_norm = best;
-            }
-        };
-        (check.template operator()<Is>(), ...);
+        return cartan::unexpected(ik_error<scalar_type, joints>{
+            .reason = cartan::detail::failure_reason_for(m_status),
+            .last_q = m_best_q,
+            .last_error_norm = error_norm()});
     }
 
     template <std::size_t... Is>
@@ -695,12 +721,14 @@ private:
     position_type m_reference_q;
     std::optional<scalar_type> m_best_metric{};
     std::optional<scalar_type> m_best_error_norm{};
+    std::optional<cartan::detail::attempt_outcome<scalar_type, joints>> m_best_failure{};
     ik_objective m_objective{ik_objective::speed};
     ik_status m_status{ik_status::not_initialized};
     scalar_type m_length{1};
     int m_total_iterations{};
     int m_restart_index{};
     bool m_found_convergence{false};
+    bool m_policies_configured{false};
 
     std::array<bool, sizeof...(Policies)> m_parked{};
     std::array<std::optional<parked_result>, sizeof...(Policies)> m_results{};

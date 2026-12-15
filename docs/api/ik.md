@@ -173,13 +173,35 @@ scalar_type error_norm() const;
 int iterations() const;
 const position_type& current_q() const;
 ik_status status() const;
+std::array<ik_status, sizeof...(Policies)> policy_statuses() const;
 void abort();
 ```
+
+Once a solve has ended, `status()` names the same reason as `ik_error::reason`.
+
+`policy_statuses()` holds each policy's own status, in the order the policies were
+given, and allocates nothing. A policy that a race stopped early still reads
+`running`. While the runner's own refusal stands, and before the first `setup()`,
+no policy has been configured and every entry reads the runner's status.
+
+`setup()` also reads the status of every policy it has configured. If one refused
+its setup, the runner latches the first refusal in that order, and no policy is
+stepped, so another policy that would have converged at once cannot hide it.
+
+What `current_q()` returns depends on the state of the solve:
+
+- While it runs: the seed, or the best candidate so far where a single policy
+  searches on under a non-`speed` objective.
+- After success: the returned configuration, under every objective.
+- After a failure or an abort: `ik_error::last_q`.
+- After a refused setup, and before the first `setup()`: NaN.
 
 `abort()` is terminal for the solve it interrupts. It latches `aborted`, every
 policy observes that at its next step boundary and consumes no further work, and
 a `solve()` afterwards fails with `ik_failure::aborted`. To run again, call
-`setup()` afresh — that is what clears the abort; there is no resume.
+`setup()` afresh — that is what clears the abort; there is no resume. `last_q`
+is then the best candidate that had converged, or, if none had, the configuration
+with the lowest residual among the finished and the running attempts.
 
 `abort()` acts only on a solve that is running. On a runner that has already
 converged, given up, or had its `setup()` refused it does nothing: there is no
@@ -195,7 +217,8 @@ zero iterate, which read as a converged solve at the home configuration.
 
 Once a candidate has been accepted, `error_norm()` is that candidate's residual
 and agrees with the `final_error_norm` a `solve()` returns. Before then it is
-the live policy's, which is what a caller stepping the solve is watching.
+the live policy's, which is what a caller stepping the solve is watching. After a
+failure or an abort it equals `ik_error::last_error_norm`.
 
 ### Thread safety
 
@@ -616,13 +639,23 @@ struct ik_error
 };
 ```
 
-Failure diagnostic. `last_q` is the joint configuration at the time of
-failure; `last_error_norm` is the residual at that configuration. Both default
-to a NaN poison, so a refused setup -- which measured neither -- reports them as
-unmeasured rather than as a home pose at an enormous residual. The two are
-always read from the same configuration: a race the budget cuts off with every
-policy still running reports the best of the live iterates and its residual, not
-the seed the solve started from.
+Failure diagnostic. `reason`, `last_q` and `last_error_norm` describe one attempt,
+the one with the lowest residual: how it ended, its configuration, and the
+residual there. In a race, policies that failed and policies still running when
+the budget ran out compete for it on equal terms. Of two equal residuals the
+attempt that ended first is reported, and within one round-robin the policy listed
+first. A NaN residual loses to any number. After an abort `reason` is `aborted`
+whatever the attempt was doing, and a candidate that had already converged is
+reported ahead of the failed attempts.
+
+Both numeric fields default to a NaN poison, so a refused setup -- which measured
+neither -- reports them as unmeasured rather than as a home pose at an enormous
+residual.
+
+`iteration_limit` means that the total budget ran out on that attempt, or that the
+attempt reached its own cap. A pose reachable only outside the joint limits reads
+`joint_limit_violation`, except from `projected_lm` and `restart_wrapper`: those
+keep the best feasible attempt and report how that one ended.
 
 Jacobian conditioning is not carried here. It is computed from `last_q` through
 [`fk/singularity_analysis.h`](#singularity-analysis), which answers the same
