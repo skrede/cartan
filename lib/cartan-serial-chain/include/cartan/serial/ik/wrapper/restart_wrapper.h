@@ -16,6 +16,7 @@
 #include "cartan/serial/ik/policy/error_weight.h"
 #include "cartan/serial/ik/concepts/solve_concept.h"
 #include "cartan/serial/ik/detail/restart_sequence.h"
+#include "cartan/serial/ik/detail/retained_attempt.h"
 #include "cartan/serial/ik/detail/setup_validation.h"
 #include "cartan/serial/ik/detail/limit_enforcement.h"
 #include "cartan/serial/ik/solver/detail/halton_seed_generator.h"
@@ -27,6 +28,7 @@
 
 #include <limits>
 #include <cstdint>
+#include <utility>
 #include <concepts>
 #include <optional>
 #include <algorithm>
@@ -85,34 +87,26 @@ public:
     };
 
     restart_wrapper()
-        : m_best_q(detail::poison_joint_position<scalar_type, joints>())
-        , m_seed_reference(detail::poison_joint_position<scalar_type, joints>())
-        , m_best_status(ik_status::not_initialized)
+        : m_seed_reference(detail::poison_joint_position<scalar_type, joints>())
     {
     }
 
     explicit restart_wrapper(InnerPolicy inner)
         : m_inner(std::move(inner))
-        , m_best_q(detail::poison_joint_position<scalar_type, joints>())
         , m_seed_reference(detail::poison_joint_position<scalar_type, joints>())
-        , m_best_status(ik_status::not_initialized)
     {
     }
 
     explicit restart_wrapper(const options& opts)
         : m_options(opts)
-        , m_best_q(detail::poison_joint_position<scalar_type, joints>())
         , m_seed_reference(detail::poison_joint_position<scalar_type, joints>())
-        , m_best_status(ik_status::not_initialized)
     {
     }
 
     restart_wrapper(const options& opts, InnerPolicy inner)
         : m_inner(std::move(inner))
         , m_options(opts)
-        , m_best_q(detail::poison_joint_position<scalar_type, joints>())
         , m_seed_reference(detail::poison_joint_position<scalar_type, joints>())
-        , m_best_status(ik_status::not_initialized)
     {
     }
 
@@ -206,7 +200,8 @@ public:
         // Inner terminal-but-not-converged: try a fresh Halton seed restart.
         // Restart events charge zero additional units beyond what the failing
         // inner attempt already billed.
-        track_best_lambda(inner_result.status);
+        track_best_lambda();
+        retain(inner_result.status);
 
         if (m_restart_count >= m_options.max_restarts)
         {
@@ -231,24 +226,22 @@ public:
         return !cartan::detail::is_setup_failure(m_precondition) && m_inner.converged();
     }
 
-    // On a converged solve the live inner iterate is the answer; on a terminal
-    // solve report the feasibility-first best-so-far captured across restarts
-    // rather than the last (discarded) attempt. A refused setup ran no attempt,
-    // so both report the poison: a zero configuration reads as the home pose and
-    // the largest representable residual as a measured distance. The sentinel
-    // the retention below minimizes against keeps that largest value, which is
-    // what it is for -- it is never reported.
+    // A converged inner attempt is the answer; otherwise the best attempt is, the
+    // running one included. A refused setup ran no attempt, so both report the
+    // poison: a zero configuration reads as the home pose and the largest
+    // representable residual as a measured distance.
     position_type solution() const
     {
         if (cartan::detail::is_setup_failure(m_precondition))
         {
-            return m_best_q;
+            return unmeasured_q();
         }
-        if (m_inner.converged() || !m_best_valid)
+        if (m_inner.converged() || !m_best)
         {
             return m_inner.solution();
         }
-        return m_best_q;
+        const auto running = leading_inner();
+        return running ? running->q : m_best->q;
     }
 
     scalar_type error_norm() const
@@ -257,11 +250,11 @@ public:
         {
             return std::numeric_limits<scalar_type>::quiet_NaN();
         }
-        if (m_inner.converged() || !m_best_valid)
+        if (m_inner.converged() || !m_best)
         {
             return m_inner.error_norm();
         }
-        return m_best_q_error;
+        return leading_inner() ? m_inner.error_norm() : m_best->error_norm;
     }
 
     // Once the search ends this is the status of the attempt solution() and
@@ -280,7 +273,7 @@ public:
         const bool live = inner == ik_status::running
             || inner == ik_status::converged
             || cartan::detail::is_setup_failure(inner);
-        return live || !m_best_valid ? inner : m_best_status;
+        return live || !m_best ? inner : m_best->status;
     }
 
     int iterations() const { return m_total_iterations; }
@@ -334,18 +327,14 @@ private:
         m_total_iterations = 0;
         m_best_lambda = scalar_type(0);
         m_best_error = std::numeric_limits<scalar_type>::max();
-        m_best_q_error = std::numeric_limits<scalar_type>::max();
-        m_best_feasible = false;
-        m_best_valid = false;
-        m_best_status = ik_status::not_initialized;
+        m_best.reset();
         m_aborted = false;
-        m_best_q = detail::poison_joint_position<scalar_type, joints>(joint_count);
         m_setup_joints = joint_count;
     }
 
     std::uint32_t next_own_index() const { return m_restart_offset + static_cast<std::uint32_t>(m_restart_count); }
 
-    void track_best_lambda(ik_status attempt_status)
+    void track_best_lambda()
     {
         scalar_type current_error = m_inner.error_norm();
         if (current_error < m_best_error)
@@ -356,36 +345,33 @@ private:
                 m_best_lambda = m_inner.lambda();
             }
         }
-        update_best_q(current_error, attempt_status);
     }
 
-    // Feasibility-first best-so-far retention, independent of the warm-start
-    // lambda bookkeeping above: a feasible attempt always beats an infeasible
-    // one, and among equally-feasible attempts the lower pose error wins.
-    void update_best_q(scalar_type current_error, ik_status attempt_status)
+    void retain(ik_status attempt_status)
     {
-        // Rank the pose-equivalence class: canonicalize a COPY of the inner
-        // solution into limits and retain the in-limits representative. The inner
-        // iterate is not mutated (this wrapper only reads its solution), and the
-        // pose is invariant under the wrap so current_error is unchanged. When no
-        // chain is bound the class cannot be evaluated, so the raw solution is
-        // retained as before.
-        position_type q_canon = m_inner.solution();
-        bool feasible = m_chain.has_value()
-            && cartan::detail::feasible_after_canonicalization(
-                q_canon, m_chain->get(),
-                cartan::detail::default_feasibility_tol<scalar_type>());
-        bool better = !m_best_valid
-            || (feasible && !m_best_feasible)
-            || (feasible == m_best_feasible && current_error < m_best_q_error);
-        if (better)
+        if (auto better = better_inner(attempt_status))
         {
-            m_best_q = q_canon;
-            m_best_q_error = current_error;
-            m_best_feasible = feasible;
-            m_best_status = attempt_status;
-            m_best_valid = true;
+            m_best = std::move(better);
         }
+    }
+
+    std::optional<detail::attempt_of<Chain>> better_inner(ik_status attempt_status) const
+    {
+        return detail::better_attempt(m_chain->get(), m_best, attempt_status, m_inner.solution(), m_inner.error_norm());
+    }
+
+    // Only an attempt that still runs, or that an abort cut off, is not retained yet.
+    std::optional<detail::attempt_of<Chain>> leading_inner() const
+    {
+        const ik_status inner = m_inner.status();
+        return inner == ik_status::running || inner == ik_status::aborted ? better_inner(inner) : std::nullopt;
+    }
+
+    position_type unmeasured_q() const
+    {
+        return m_setup_joints < 0
+            ? detail::poison_joint_position<scalar_type, joints>()
+            : detail::poison_joint_position<scalar_type, joints>(m_setup_joints);
     }
 
     void reseed_inner(const Chain& chain, const position_type& q0)
@@ -426,12 +412,8 @@ private:
     std::uint32_t m_restart_offset{};
     scalar_type m_best_lambda{};
     scalar_type m_best_error{std::numeric_limits<scalar_type>::max()};
-    position_type m_best_q;
     position_type m_seed_reference;
-    ik_status m_best_status;
-    scalar_type m_best_q_error{std::numeric_limits<scalar_type>::max()};
-    bool m_best_feasible{false};
-    bool m_best_valid{false};
+    std::optional<detail::attempt_of<Chain>> m_best;
     bool m_aborted{false};
 };
 

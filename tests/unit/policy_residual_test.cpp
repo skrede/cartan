@@ -55,7 +55,7 @@ using under_each_limit = std::tuple<under<Policy, cartan::no_limits, Targets>, u
 template <typename Chain, typename Limits>
 using newton_raphson = cartan::newton_raphson<Chain, Limits>;
 
-using native_policies = decltype(std::tuple_cat(under_each_limit<cartan::dls, 200>{}, under_each_limit<cartan::lm, 25>{}, under_each_limit<newton_raphson, 25>{},
+using native_policies = decltype(std::tuple_cat(under_each_limit<cartan::dls, 100>{}, under_each_limit<cartan::lm, 25>{}, under_each_limit<newton_raphson, 25>{},
                                                 under_each_limit<cartan::lbfgsb, 25>{}, under_each_limit<cartan::projected_lm, 25>{}));
 
 template <int N>

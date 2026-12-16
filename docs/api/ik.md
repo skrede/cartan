@@ -718,7 +718,10 @@ residual.
 `iteration_limit` means that the total budget ran out on that attempt, or that the
 attempt reached its own cap. A pose reachable only outside the joint limits reads
 `joint_limit_violation`, except from `projected_lm` and `restart_wrapper`: those
-keep the best feasible attempt and report how that one ended.
+keep the best feasible attempt and report how that one ended. A start of either that
+the budget cuts off counts as one attempt with the reason `iteration_limit`, and its
+configuration and residual are those of the best attempt within it, which can be one
+that had ended before.
 
 Jacobian conditioning is not carried here. It is computed from `last_q` through
 [`fk/singularity_analysis.h`](#singularity-analysis), which answers the same
@@ -985,12 +988,19 @@ solve ends there as `joint_limit_hit`.
 Each attempt that ends is ranked against the one retained so far. The attempt
 that converged is always retained, so a `converged` solution meets both
 tolerances. Otherwise a feasible attempt beats an infeasible one, and among
-equally feasible attempts the lower residual wins. Once the restarts are spent,
+equally feasible attempts the lower residual wins. An attempt whose residual is NaN
+loses to any attempt with a number, inside the limits or not. While the solve runs,
+`solution()` and `error_norm()` describe the running attempt when it beats the
+retained one by the same rule, and the retained one otherwise; the `step()` result
+carries the residual of the running attempt. Once the restarts are spent,
 `status()`, `solution()`, `error_norm()` and the last `step()` result all describe
 the retained attempt. A pose reachable only outside the joint limits is therefore
 reported as a feasible attempt's own failure, such as `stalled`, with its
 residual, and not as `joint_limit_hit`, unless no attempt ended inside the
 limits.
+
+An attempt whose step cannot be computed, for instance because an `error_weight`
+overflows when squared, ends as `diverged` at the configuration it had reached.
 
 `setup()` validates `initial_lambda_factor`, `stall_threshold`,
 `divergence_factor` and `trust_region_radius`, the last even when the dogleg step
@@ -1088,8 +1098,11 @@ iterations bill.
 
 When its restarts are spent the wrapper returns the best attempt it retained: a
 feasible attempt beats an infeasible one, and among equally feasible attempts the
-lower residual wins. `status()`, `solution()`, `error_norm()` and the last `step()`
-result all describe that attempt. For a pose reachable only outside the joint
+lower residual wins. An attempt whose residual is NaN loses to any attempt with a
+number, inside the limits or not. `status()`, `solution()`, `error_norm()` and the last
+`step()` result all describe that attempt. While the wrapper runs, `solution()` and
+`error_norm()` describe the running attempt when it beats the retained one by the same
+rule, and the retained one otherwise. For a pose reachable only outside the joint
 limits the wrapper therefore reports a feasible attempt's own failure, such as
 `stalled`, with its residual, and not `joint_limit_hit`, unless no attempt ended
 inside the limits.

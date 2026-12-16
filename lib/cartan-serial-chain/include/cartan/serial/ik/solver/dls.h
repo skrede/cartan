@@ -212,6 +212,17 @@ public:
             auto V_r = svd.matrixV().leftCols(rank);
             position_type dq = V_r * damped.asDiagonal() * U_r.transpose() * V_b;
 
+            m_condition_number = (sigma_min > scalar_type(0))
+                ? sigma_max / sigma_min
+                : std::numeric_limits<scalar_type>::infinity();
+
+            scalar_type manipulability{1};
+            for (int i = 0; i < rank; ++i)
+            {
+                manipulability *= sigma(i);
+            }
+            m_manipulability_value = manipulability;
+
             m_q += dq;
             m_error_norm = V_b.norm();
 
@@ -224,17 +235,6 @@ public:
                 m_status = stall_result;
                 break;
             }
-
-            m_condition_number = (sigma_min > scalar_type(0))
-                ? sigma_max / sigma_min
-                : std::numeric_limits<scalar_type>::infinity();
-
-            scalar_type manipulability{1};
-            for (int i = 0; i < rank; ++i)
-            {
-                manipulability *= sigma(i);
-            }
-            m_manipulability_value = manipulability;
 
             cartan::detail::enforce_limits<LimitsPolicy>(m_q, chain);
         }

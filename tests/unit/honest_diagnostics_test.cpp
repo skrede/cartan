@@ -3,6 +3,7 @@
 #include <cartan/serial/ik/ik_result.h>
 #include <cartan/serial/ik/ik_status.h>
 #include <cartan/serial/ik/solver/lm.h>
+#include <cartan/serial/ik/solver/dls.h>
 #include <cartan/serial/ik/basic_ik_runner.h>
 #include <cartan/serial/ik/detail/setup_validation.h>
 #include <cartan/serial/ik/detail/selection_metrics.h>
@@ -21,10 +22,12 @@
 
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/generators/catch_generators.hpp>
 
 #include <cmath>
 #include <limits>
 #include <numbers>
+#include <optional>
 
 namespace spp = cartan;
 
@@ -251,6 +254,32 @@ TEST_CASE("a characteristic length that cannot divide is refused", "[ik][diagnos
         CHECK(spp::singular_values(chain, q, good).has_value());
         CHECK_FALSE(spp::detail::characteristic_length_refusal(good));
     }
+}
+
+TEST_CASE("dls conditioning describes the step that ended the solve", "[ik][diagnostics]")
+{
+    const auto chain = make_ur5_like_chain();
+    const spp::se3<double> target(spp::so3<double>::identity(), {0.9, 0.2, 0.3});
+    const double divergence_factor = GENERATE(10.0, 1e-3);
+    CAPTURE(divergence_factor);
+    spp::dls<chain6> stepper({.divergence_factor = divergence_factor});
+    stepper.setup(chain, target, vec6(vec6::Constant(0.3)), {1e-9, 1e-9, 500, 500});
+
+    vec6 before_last;
+    std::optional<double> earlier;
+    while (stepper.status() == spp::ik_status::running)
+    {
+        before_last = stepper.solution();
+        earlier = stepper.condition_number();
+        stepper.step(chain, 1);
+    }
+    CHECK(stepper.status() == (divergence_factor < 1 ? spp::ik_status::diverged : spp::ik_status::stalled));
+    const auto sigma = spp::singular_values(chain, before_last);
+    REQUIRE(sigma);
+    REQUIRE(stepper.condition_number());
+    CHECK(stepper.condition_number() != earlier);
+    CHECK(*stepper.condition_number() == Approx(*spp::condition_number(*sigma)).epsilon(1e-9));
+    CHECK(*stepper.manipulability() == Approx(*spp::manipulability(*sigma)).epsilon(1e-9));
 }
 
 // ============================================================================

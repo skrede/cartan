@@ -31,6 +31,7 @@
 #include "cartan/serial/ik/detail/convergence.h"
 #include "cartan/serial/ik/detail/position_bounds.h"
 #include "cartan/serial/ik/detail/stall_detection.h"
+#include "cartan/serial/ik/detail/retained_attempt.h"
 #include "cartan/serial/ik/detail/setup_validation.h"
 #include "cartan/serial/ik/detail/entry_convergence.h"
 #include "cartan/serial/ik/detail/limit_enforcement.h"
@@ -100,7 +101,6 @@ public:
 
     explicit projected_lm(const options& opts)
         : m_q(detail::poison_joint_position<scalar_type, joints>())
-        , m_best_q(detail::poison_joint_position<scalar_type, joints>())
         , m_q_min(detail::poison_joint_position<scalar_type, joints>())
         , m_q_max(detail::poison_joint_position<scalar_type, joints>())
         , m_seed_reference(detail::poison_joint_position<scalar_type, joints>())
@@ -152,23 +152,24 @@ public:
             ++m_total_iterations;
             if (*entry == ik_status::converged)
             {
-                update_best(chain, *entry);
+                retain(chain, *entry);
             }
             else
             {
                 restart(chain, *entry);
             }
+            compare_running(chain);
             return {m_status, {1, m_error_norm}};
         }
         int units = iterate(chain, N);
+        compare_running(chain);
         return {m_status, {units, m_error_norm}};
     }
 
     bool converged() const { return m_status == ik_status::converged; }
-    // Report the feasibility-first best-so-far iterate, not the last attempt's
-    // final configuration, so a terminal solve still surfaces its best result.
-    const position_type& solution() const { return m_best_valid ? m_best_q : m_q; }
-    scalar_type error_norm() const { return m_best_valid ? m_best_error : m_error_norm; }
+    // Both describe the best attempt, the running one included, not the last one.
+    const position_type& solution() const { return m_running_leads ? m_q : m_best->q; }
+    scalar_type error_norm() const { return m_running_leads ? m_error_norm : m_best->error_norm; }
     int iterations() const { return m_total_iterations; }
     void abort() { m_status = ik_status::aborted; }
     scalar_type lambda() const { return m_lambda; }
@@ -184,10 +185,8 @@ private:
         m_seed_reference = q0;
         m_restart_count = 0;
         m_total_iterations = 0;
-        m_best_error = std::numeric_limits<scalar_type>::max();
-        m_best_feasible = false;
-        m_best_valid = false;
-        m_best_status = ik_status::not_initialized;
+        m_best.reset();
+        m_running_leads = true;
     }
 
     int iterate(const Chain& chain, int N)
@@ -201,7 +200,7 @@ private:
             if (inner_status == ik_status::converged)
             {
                 m_status = ik_status::converged;
-                update_best(chain, ik_status::converged);
+                retain(chain, ik_status::converged);
                 break;
             }
             if (inner_status != ik_status::running && !restart(chain, inner_status))
@@ -212,17 +211,16 @@ private:
         return units;
     }
 
-    // A terminal attempt's final iterate is folded into the feasibility-first
-    // best-so-far before it is discarded for a fresh seed. The restart itself
-    // bills nothing beyond the failing attempt's per-iteration charge. Once none
-    // is left, the status and the residual become those of the retained attempt.
+    // The restart itself bills nothing beyond the failing attempt's per-iteration
+    // charge. Once none is left, the status and the residual become those of the
+    // retained attempt.
     bool restart(const Chain& chain, ik_status inner_status)
     {
-        update_best(chain, inner_status);
+        retain(chain, inner_status);
         if (m_restart_count >= m_options.max_restarts)
         {
-            m_status = m_best_status;
-            m_error_norm = m_best_error;
+            m_status = m_best->status;
+            m_error_norm = m_best->error_norm;
             return false;
         }
         auto q_new = halton_seed_generator<Chain>{chain, m_seed_reference}(next_restart_index());
@@ -231,31 +229,21 @@ private:
         return true;
     }
 
-    // Retain the best-so-far iterate lexicographically: a feasible iterate always
-    // beats an infeasible one, and among equally-feasible iterates the lower pose
-    // error wins. Uses the shared feasibility predicate. A converged attempt
-    // always replaces the rest: under unequal tolerances an unconverged one can
-    // have the lower total error and still miss the tighter tolerance.
-    void update_best(const Chain& chain, ik_status attempt_status)
+    void retain(const Chain& chain, ik_status attempt_status)
     {
-        // Rank the pose-equivalence class, not the raw iterate: canonicalize a
-        // COPY into limits (m_q, the working iterate, is left untouched -- wrapping
-        // it would be a clamp) and store the in-limits representative as best. The
-        // pose is invariant under the wrap, so m_error_norm is unchanged.
-        position_type q_canon = m_q;
-        bool feasible = cartan::detail::feasible_after_canonicalization(
-            q_canon, chain, cartan::detail::default_feasibility_tol<scalar_type>());
-        bool better = !m_best_valid
-            || attempt_status == ik_status::converged
-            || (feasible && !m_best_feasible)
-            || (feasible == m_best_feasible && m_error_norm < m_best_error);
-        if (better)
+        if (auto better = cartan::detail::better_attempt(chain, m_best, attempt_status, m_q, m_error_norm))
         {
-            m_best_q = q_canon;
-            m_best_error = m_error_norm;
-            m_best_feasible = feasible;
-            m_best_status = attempt_status;
-            m_best_valid = true;
+            m_best = std::move(better);
+        }
+        m_running_leads = false;
+    }
+
+    // An abort leaves the comparison as the last step that did work made it.
+    void compare_running(const Chain& chain)
+    {
+        if (m_status == ik_status::running)
+        {
+            m_running_leads = !m_best || cartan::detail::better_attempt(chain, m_best, m_status, m_q, m_error_norm).has_value();
         }
     }
 
@@ -317,6 +305,15 @@ private:
 
         auto free_indices = cartan::detail::identify_active_set<joints>(m_q, m_q_min, m_q_max, g);
         position_type dq = solve_projected_system(J_w, H, g, free_indices, n);
+
+        // A weight or a damping factor that overflows leaves no step to take, and
+        // the rotation logarithm of the trial pose must not see a NaN.
+        if (!std::isfinite(m_lambda) || !dq.allFinite())
+        {
+            m_error_norm = m_V_b.norm();
+            m_status = ik_status::diverged;
+            return m_status;
+        }
 
         auto [q_trial, V_b_trial, rho] = evaluate_trial_step(chain, dq, H, g);
 
@@ -601,11 +598,11 @@ private:
 
     se3<scalar_type> m_target{se3<scalar_type>::identity()};
     position_type m_q;
-    position_type m_best_q;
     position_type m_q_min;
     position_type m_q_max;
     position_type m_seed_reference;
     cartan::detail::entry_check<Chain> m_entry;
+    std::optional<cartan::detail::attempt_of<Chain>> m_best;
     vector6<scalar_type> m_V_b{vector6<scalar_type>::Zero()};
     convergence_criteria<scalar_type> m_criteria{};
     error_weight<scalar_type> m_weight{};
@@ -620,16 +617,13 @@ private:
     scalar_type m_lambda{};
     scalar_type m_nu{scalar_type(2)};
     scalar_type m_delta{scalar_type(1)};
-    scalar_type m_best_error{std::numeric_limits<scalar_type>::max()};
     int m_iterations{};
     int m_total_iterations{};
     int m_restart_count{};
     int m_setup_joints{-1};
     std::uint32_t m_restart_offset{};
     ik_status m_status{ik_status::not_initialized};
-    ik_status m_best_status{ik_status::not_initialized};
-    bool m_best_feasible{false};
-    bool m_best_valid{false};
+    bool m_running_leads{true};
 };
 
 }
