@@ -453,7 +453,12 @@ private:
     {
         if (cartan::detail::is_setup_failure(status))
         {
-            if (sizeof...(Policies) > 1 || m_selection.empty())
+            bool accepted_before = false;
+            if constexpr (sizeof...(Policies) == 1)
+            {
+                accepted_before = !m_selection.empty();
+            }
+            if (!accepted_before)
             {
                 latch_refusal(status);
             }

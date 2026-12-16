@@ -36,7 +36,7 @@ namespace
 using chain_t    = cartan::kinematic_chain<double, 6>;
 using position_t = Eigen::Vector<double, 6>;
 
-constexpr double full_turn = 2 * std::numbers::pi;
+constexpr double k_full_turn = 2 * std::numbers::pi;
 
 using single_attempt_policies = std::tuple<cartan::lm<chain_t>, cartan::dls<chain_t>, cartan::newton_raphson<chain_t>, cartan::lbfgsb<chain_t>>;
 using native_policies         = decltype(std::tuple_cat(single_attempt_policies{}, std::tuple<cartan::projected_lm<chain_t>>{}));
@@ -66,7 +66,7 @@ position_t on_target_q()
 position_t turned_seed()
 {
     position_t q = on_target_q();
-    q(0) += full_turn;
+    q(0) += k_full_turn;
     return q;
 }
 
