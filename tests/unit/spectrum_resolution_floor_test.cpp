@@ -80,8 +80,8 @@ TEST_CASE("the condition number and the isotropy index classify the same spectra
 
 // The floor is relative to the largest singular value, so the verdict follows
 // the spectrum's shape and not its units. An absolute threshold would call a
-// well-conditioned Jacobian in millimetres singular and a genuinely singular one
-// in kilometres healthy.
+// well-conditioned Jacobian in millimeters singular and a genuinely singular one
+// in kilometers healthy.
 TEST_CASE("the singular verdict is unchanged by scaling the whole spectrum",
     "[ik][diagnostics][resolution_floor]")
 {

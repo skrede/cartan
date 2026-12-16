@@ -278,11 +278,9 @@ TEST_CASE("6R Pieper: a target whose branches are all rejected reports a failed 
     // A target inside the reachable set, taken straight from the chain's own FK,
     // with the orientation field of the acceptance tolerance driven to the
     // smallest positive value: the subproblems still place every branch, and the
-    // back-check refuses all of them because no residual rotation is below it. Pre-fix the terminal
-    // report called that target unreachable and handed back 0.2632769720, the
-    // displacement between the requested and home wrist centers -- a number that
-    // certifies nothing about the workspace and is not a deficit at any
-    // inequality the solver evaluated.
+    // back-check refuses all of them because no residual rotation is below it.
+    // The displacement between the requested and home wrist centers must not be
+    // reported either: it is not a deficit at any inequality the solver evaluated.
     auto chain = make_puma_chain();
     Eigen::Vector<double, 6> q_known;
     q_known << 0.3, -0.4, 0.5, 0.2, -0.3, 0.1;
@@ -304,11 +302,9 @@ TEST_CASE("6R Pieper: a target for which no branch was placed is not a failed "
 {
     // The terminal report is also reached when the second subproblem places no
     // branch for any theta3, where there is no rejected candidate to report at
-    // all. Pre-fix that path claimed a failed verification, which the enum
-    // documents as candidates existing and none surviving: a false attestation
-    // in place of the false certification it replaced. Driving it needs the
-    // smallest positive length threshold, since no residual is below it and the
-    // subproblem then places nothing.
+    // all, and a failed verification is documented as candidates existing and
+    // none surviving. Driving it needs the smallest positive length threshold,
+    // since no residual is below it and the subproblem then places nothing.
     auto chain = make_puma_chain();
     Eigen::Vector<double, 6> q_known;
     q_known << 0.3, -0.4, 0.5, 0.2, -0.3, 0.1;
@@ -556,9 +552,9 @@ TEST_CASE("6R Pieper: factory validates a canonical PUMA and solves")
 
 TEST_CASE("6R Pieper: offset shoulder is rejected at construction")
 {
-    // Axes 1 and 2 do not intersect (shoulder offset a1 = 0.15). On pre-fix
-    // code this chain constructed silently and returned a misleading per-pose
-    // `unreachable`; the factory must reject it up front with the typed reason.
+    // Axes 1 and 2 do not intersect (shoulder offset a1 = 0.15). The factory must
+    // reject the chain up front with the typed reason, since a per-pose
+    // `unreachable` would blame the target for a defect of the geometry.
     auto chain = fixtures::make_offset_shoulder_puma<double>();
     auto solver = pieper_6r_solver<decltype(chain)>::make(chain);
 
@@ -595,10 +591,9 @@ TEST_CASE("6R Pieper: near-spherical wrist is rejected at construction")
 
 TEST_CASE("6R Pieper: the convenience function rejects an offset shoulder")
 {
-    // Pre-fix the free function built the solver through the public
-    // constructor, which ran no shoulder gate at any tolerance, so this chain
-    // reached the Paden-Kahan decomposition and came back with a per-pose
-    // `unreachable`. Routed through the factory it fails at construction.
+    // The free function has to go through the factory: past its shoulder gate
+    // this chain would reach the Paden-Kahan decomposition and come back with a
+    // per-pose `unreachable`.
     auto chain = fixtures::make_offset_shoulder_puma<double>();
     Eigen::Vector<double, 6> q_known;
     q_known << 0.2, -0.5, 0.6, 0.1, -0.2, 0.4;
@@ -613,11 +608,9 @@ TEST_CASE("6R Pieper: the convenience function rejects an offset shoulder")
 
 TEST_CASE("6R Pieper: a near-spherical wrist is rejected on both public paths")
 {
-    // Pre-fix the public constructor called the wrist-intersection helper
-    // without a tolerance and took its 1e-3 default, so a 5e-4 miss was
-    // admitted there and by the free function above it, while the factory
-    // already refused it at the 1e-6 acceptance length. One tolerance now
-    // governs both surviving paths.
+    // A 5e-4 miss lies between the 1e-6 acceptance length and the 1e-3 default of
+    // the wrist-intersection helper, so a path that fell back to the helper's
+    // default would admit it.
     const double wrist_offset = 5e-4;
     auto chain = testing::unwrap(
         fixtures::make_near_spherical_wrist_puma<double>(wrist_offset),
@@ -665,7 +658,7 @@ TEST_CASE("6R Pieper: the shoulder-axis gate judges its distance against the "
 TEST_CASE("6R Pieper: shoulder singularity returns the error channel")
 {
     // Wrist center placed on the axis-1 line: joint 1 is undetermined. The
-    // target IS reachable, so the pre-fix false `unreachable` is wrong; the
+    // target IS reachable, so `unreachable` would be wrong; the
     // solver must signal `singular_configuration` out of band and populate NO
     // solutions (no 0 / NaN / inf sentinel in the success channel).
     auto chain = make_puma_chain();
@@ -772,9 +765,8 @@ TEST_CASE("6R Pieper: an acceptance tolerance below the module default rejects "
 {
     // Wrist offset 1e-7 puts every branch's FK position residual in
     // [2.07e-08, 2.04e-07], strictly between a configured 1e-9 and the module
-    // default 1e-6. Pre-fix the solve-time back-check took the helper's 1e-6
-    // default, so a solver built at 1e-9 reported success with eight branches
-    // whose worst residual was 204 times the configured bound.
+    // default 1e-6. A back-check that ignored the configured bound would report
+    // success with eight branches, the worst 204 times over that bound.
     auto chain = testing::unwrap(
         fixtures::make_near_spherical_wrist_puma<double>(1e-7),
         "make_near_spherical_wrist_puma");
@@ -805,9 +797,7 @@ TEST_CASE("6R Pieper: an acceptance tolerance above the module default admits "
 {
     // Wrist offset 1e-4 misses the module default by two decades, so the
     // sphericity gate refuses the chain outright and no back-check runs; the
-    // admission that follows is what the looser bound buys. Pre-fix the bare
-    // constructor admitted this wrist at the intersection helper's 1e-3
-    // default whatever tolerance it was handed.
+    // admission that follows is what the looser bound buys.
     auto chain = testing::unwrap(
         fixtures::make_near_spherical_wrist_puma<double>(1e-4),
         "make_near_spherical_wrist_puma");

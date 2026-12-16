@@ -159,9 +159,8 @@ TEMPLATE_TEST_CASE("Q-matrix coefficient sweep records the series/closed crossov
 }
 
 // ----------------------------------------------------------------------------
-// (b) Assembled-Q float guarantee across phi in [0.02, 0.3], where the pre-fix
-//     closed form (active at the old sqrt-epsilon switch) is unusable (up to
-//     296% relative error). Gate recorded below.
+// (b) Assembled-Q float guarantee across phi in [0.02, 0.3], where the closed
+//     form is unusable in float (up to 296% relative error). Gate recorded below.
 // ----------------------------------------------------------------------------
 TEST_CASE("Q-matrix assembled float error stays below the recorded gate",
           "[se3_q_matrix][sweep][float]")
@@ -174,7 +173,7 @@ TEST_CASE("Q-matrix assembled float error stays below the recorded gate",
     const cartan::vector3<float> rho_f = rho_ld.cast<float>();
 
     // Recorded gate: the fixed 3-term series holds the assembled float Q well
-    // below 1e-6 across this band (the pre-fix closed form here reached ~296%).
+    // below 1e-6 across this band.
     constexpr long double kFloatQGate = 1e-6L;
 
     for (double phi_d : {0.02, 0.04, 0.08, 0.1, 0.15, 0.2, 0.25, 0.3})

@@ -199,8 +199,8 @@ TEST_CASE("load_urdf: unsupported joint type composes through",
 // --- Strict-reject semantic-gap cases (build-time, valid serial tree) ---
 //
 // These fixtures form a single valid chain, so the extractor terminates; the
-// pre-fix defect is a silently-wrong chain (frozen limits, NaN axis, or the
-// wrong default axis), which the assertions below catch. None of these hang.
+// defect to catch is a silently wrong chain (frozen limits, NaN axis, or the
+// wrong default axis).
 
 TEST_CASE("extractor: revolute joint without <limit> is rejected", "[urdf_chain_extractor][urdf_strict]")
 {
@@ -261,9 +261,8 @@ TEST_CASE("extractor: continuous joint without <limit> stays valid (unlimited)",
 
 // --- Kinematic-cycle DoS (build-time walk) ---
 //
-// These cases would hang the unbounded pre-fix walk, so they are tagged
-// [urdf_dos] and excluded from the pre-fix red run. Post-fix the walk is
-// bounded and the parser rejects the cycle before the walk is even reached.
+// An unbounded walk would hang on these cases. The parser rejects the cycle
+// before the bounded walk is reached.
 
 TEST_CASE("extractor: kinematic cycle does not hang and is rejected", "[urdf_chain_extractor][urdf_strict][urdf_dos]")
 {

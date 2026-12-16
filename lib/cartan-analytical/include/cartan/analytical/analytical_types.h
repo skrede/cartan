@@ -176,7 +176,7 @@ inline constexpr direction_tolerance<Scalar> default_direction_tolerance_v{Scala
 
 /// The value has to clear the reconstruction error of the scalar it is applied
 /// at: at float the primary template's threshold is below what a float forward
-/// map reconstructs on a metre-scale arm, so reachable targets are reported as
+/// map reconstructs on a meter-scale arm, so reachable targets are reported as
 /// whole-solve failures. The specialization is the narrowest widening that stops
 /// that. It widens the back-check and the make-time geometry gates that share
 /// its position threshold; a solver whose default copies it into another gate

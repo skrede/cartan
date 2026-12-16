@@ -10,7 +10,7 @@
 /// than trusting the solver's self-reported status. A regression in FK, the
 /// Jacobian, or the stepper fails the sweep on the offending robot.
 ///
-/// The sweep runs in double precision: the metre-scale float residual floor and
+/// The sweep runs in double precision: the meter-scale float residual floor and
 /// its gating are covered exhaustively by the dedicated float-tolerance sweep,
 /// whereas here a fixed 1e-6 gate must hold deterministically for every robot
 /// and seed. Coverage extends to a pure-prismatic chain and a mixed

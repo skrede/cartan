@@ -141,13 +141,13 @@ namespace detail
 /// orientation in radians), mirroring the `epsilon_traits` struct + `_v`
 /// alias shape.
 ///
-/// The generic default is `1e-6` for both tolerances. On a metre-scale chain
+/// The generic default is `1e-6` for both tolerances. On a meter-scale chain
 /// the forward-kinematics round-off in `double` floors near `1e-13`, so a
 /// `1e-6` gate sits far above the noise and is left unchanged.
 ///
 /// `float` is specialized to a larger default because forward kinematics in
 /// `float` rounds to a 95th percentile of ~`1e-6` m / ~`2.5e-7` rad against a
-/// `double` oracle on metre-scale chains, which is already at a `1e-6` gate.
+/// `double` oracle on meter-scale chains, which is already at a `1e-6` gate.
 /// `1e-4` clears that floor by about a hundredfold.
 template <typename Scalar>
 struct default_tolerance_traits

@@ -109,7 +109,7 @@ that as the signal to decompose the file.
 | tests/unit/analytical_solver_6r_test.cpp | 972 | a case list over one subject whose fixtures, helpers and tolerance constants are declared once above the cases and used by all of them; splitting it duplicates that setup into each fragment, where the copies drift and two files then test against different fixtures |
 | tests/property/lie_group_axioms_test.cpp | 769 | a case list over one subject whose fixtures, helpers and tolerance constants are declared once above the cases and used by all of them; splitting it duplicates that setup into each fragment, where the copies drift and two files then test against different fixtures |
 | tests/unit/so3_test.cpp | 615 | a case list over one subject with no shared setup to scatter; the harm in splitting is to the reader, who would then have to know which fragment holds a behavior before being able to tell whether it is covered at all |
-| tests/unit/se2_test.cpp | 562 | a case list over one subject with no shared setup to scatter; the harm in splitting is to the reader, who would then have to know which fragment holds a behavior before being able to tell whether it is covered at all |
+| tests/unit/se2_test.cpp | 560 | a case list over one subject with no shared setup to scatter; the harm in splitting is to the reader, who would then have to know which fragment holds a behavior before being able to tell whether it is covered at all |
 | tests/unit/se3_test.cpp | 513 | a case list over one subject with no shared setup to scatter; the harm in splitting is to the reader, who would then have to know which fragment holds a behavior before being able to tell whether it is covered at all |
 | tests/unit/paden_kahan_test.cpp | 512 | a case list over one subject with no shared setup to scatter; the harm in splitting is to the reader, who would then have to know which fragment holds a behavior before being able to tell whether it is covered at all |
 | tests/unit/variadic_solver_test.cpp | 483 | a case list over one subject whose fixtures, helpers and tolerance constants are declared once above the cases and used by all of them; splitting it duplicates that setup into each fragment, where the copies drift and two files then test against different fixtures |
@@ -132,14 +132,14 @@ that as the signal to decompose the file.
 | tests/unit/basic_ik_solver_test.cpp | 362 | a case list over one subject whose fixtures, helpers and tolerance constants are declared once above the cases and used by all of them; splitting it duplicates that setup into each fragment, where the copies drift and two files then test against different fixtures |
 | tests/unit/projected_lm_test.cpp | 327 | a case list over one subject whose fixtures, helpers and tolerance constants are declared once above the cases and used by all of them; splitting it duplicates that setup into each fragment, where the copies drift and two files then test against different fixtures |
 | tests/test_utils.h | 361 | a table of definitions reached by name; the entries are independent, and a split would move the count while making every test track which definition lives where |
-| tests/unit/urdf_chain_extractor_test.cpp | 348 | a case list over one subject with no shared setup to scatter; the harm in splitting is to the reader, who would then have to know which fragment holds a behavior before being able to tell whether it is covered at all |
+| tests/unit/urdf_chain_extractor_test.cpp | 347 | a case list over one subject with no shared setup to scatter; the harm in splitting is to the reader, who would then have to know which fragment holds a behavior before being able to tell whether it is covered at all |
 | tests/unit/expected_test.cpp | 340 | a case list over one subject with no shared setup to scatter; the harm in splitting is to the reader, who would then have to know which fragment holds a behavior before being able to tell whether it is covered at all |
 | tests/unit/exhaustive_ik_runner_test.cpp | 281 | a case list over one subject with no shared setup to scatter; the harm in splitting is to the reader, who would then have to know which fragment holds a behavior before being able to tell whether it is covered at all |
 | tests/unit/screw_axis_test.cpp | 322 | a case list over one subject with no shared setup to scatter; the harm in splitting is to the reader, who would then have to know which fragment holds a behavior before being able to tell whether it is covered at all |
 | tests/unit/twist_test.cpp | 321 | a case list over one subject with no shared setup to scatter; the harm in splitting is to the reader, who would then have to know which fragment holds a behavior before being able to tell whether it is covered at all |
 | tests/unit/dls_test.cpp | 311 | a case list over one subject whose fixtures, helpers and tolerance constants are declared once above the cases and used by all of them; splitting it duplicates that setup into each fragment, where the copies drift and two files then test against different fixtures |
 | tests/unit/quaternion_utils_test.cpp | 311 | a case list over one subject with no shared setup to scatter; the harm in splitting is to the reader, who would then have to know which fragment holds a behavior before being able to tell whether it is covered at all |
-| tests/unit/se3_q_matrix_sweep_test.cpp | 297 | a case list over one subject whose fixtures, helpers and tolerance constants are declared once above the cases and used by all of them; splitting it duplicates that setup into each fragment, where the copies drift and two files then test against different fixtures |
+| tests/unit/se3_q_matrix_sweep_test.cpp | 296 | a case list over one subject whose fixtures, helpers and tolerance constants are declared once above the cases and used by all of them; splitting it duplicates that setup into each fragment, where the copies drift and two files then test against different fixtures |
 | tests/boundary/nonfinite_matrix_test.cpp | 274 | a case list over one subject whose fixtures, helpers and tolerance constants are declared once above the cases and used by all of them; splitting it duplicates that setup into each fragment, where the copies drift and two files then test against different fixtures |
 | tests/unit/lbfgsb_test.cpp | 266 | a case list over one subject whose fixtures, helpers and tolerance constants are declared once above the cases and used by all of them; splitting it duplicates that setup into each fragment, where the copies drift and two files then test against different fixtures |
 | tests/unit/continuous_joint_fallback_sweep.cpp | 223 | a case list over one subject whose fixtures, helpers and tolerance constants are declared once above the cases and used by all of them; splitting it duplicates that setup into each fragment, where the copies drift and two files then test against different fixtures |
@@ -214,19 +214,21 @@ size threshold in it, and reports nothing while exiting zero:
 
 ```
 cmake -S . -B <build> -DCMAKE_EXPORT_COMPILE_COMMANDS=ON \
-      -DCARTAN_BUILD_TESTS=ON -DCARTAN_BUILD_URDF=ON -DCMAKE_BUILD_TYPE=Debug
+      -DCARTAN_BUILD_TESTS=ON -DCARTAN_BUILD_URDF=ON \
+      -DCARTAN_ENABLE_INSTALL=OFF -DCMAKE_BUILD_TYPE=Debug
 run-clang-tidy -p <build> -j2 -quiet -checks='-*,readability-function-size'
 ```
 
-That database holds eighty-three translation units, all under `tests/`, and the run produces **one
-hundred and forty-one distinct findings across fifty-four files, seventy-four of them inside
-`lib/`**. The longest function *it reaches* is three hundred and thirty-two lines.
+That database holds one hundred and forty-seven distinct translation units under `tests/`, beside
+those of the fetched robot description library, whose findings are not counted here. The run
+produces **one hundred and forty-nine distinct findings across fifty-three files, fifty-five of them
+inside `lib/`**. The longest function *it reaches* is two hundred and ninety-nine lines.
 
 That is a floor, not a total, and the superlative is a property of the configuration rather than of
 the tree. This configuration compiles no benchmark, no binding, no example and not the profiling
 driver, so functions in those areas are unmeasured -- and at least one of them is longer than
 anything above: the Python module's registration entry point,
-`python/src/bindings/analytical_bindings.cpp`, is a single function of four hundred and sixty-three
+`python/src/bindings/analytical_bindings.cpp`, is a single function of four hundred and fifty-eight
 lines. Nothing here should be read as a claim that the unmeasured areas are clean.
 
 What would change the status: the check moving into the linter's gated subset, with whatever

@@ -84,7 +84,7 @@ inline double one_accuracy_target(std::string_view value)
     if (!is_declared_target(target))
     {
         throw std::runtime_error(std::string{value}
-            + ": the study calibrates at 1e-5, 1e-6 and 1e-7 metres, and a target with no "
+            + ": the study calibrates at 1e-5, 1e-6 and 1e-7 meters, and a target with no "
               "calibrated tolerance behind it is a requested accuracy rather than an achieved one");
     }
     return target;

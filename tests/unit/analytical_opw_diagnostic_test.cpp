@@ -25,7 +25,7 @@ static constexpr double reconstruction_bar = 1e-9;
 
 TEST_CASE("OPW: the lateral-cylinder deficit is the radial excess")
 {
-    // Pre-fix the guard reported sqrt(b^2 - r^2), a chord half-length: 0.06245
+    // The chord half-length sqrt(b^2 - r^2) is the tempting wrong answer: 0.06245
     // against a radial excess of 0.01, and the ratio grows without bound as the
     // radius approaches the offset.
     auto chain = fixtures::make_offset_plane_opw_chain<double>();
@@ -50,9 +50,8 @@ TEST_CASE("OPW: the lateral-cylinder deficit is the radial excess")
 
 TEST_CASE("OPW: an out-of-reach target reports the nearer shoulder family")
 {
-    // Pre-fix only the front family was reach-checked, so the report carried
-    // 0.2 -- that family's shortfall -- where the back family is only 0.1 short
-    // and is the one a caller moving the target would aim at.
+    // The front family falls 0.2 short and the back family only 0.1, so the back
+    // family is the one a caller moving the target would aim at.
     auto chain = fixtures::make_offset_plane_opw_chain<double>();
     auto params = fixtures::offset_plane_opw_parameters<double>();
     auto solver = opw_6r_solver<decltype(chain)>::make(chain, params);
@@ -79,11 +78,10 @@ TEST_CASE("OPW: an out-of-reach target reports the nearer shoulder family")
 TEST_CASE("OPW: the cylinder and the reach deficits merge as a conjunction")
 {
     // Both constraints must hold, so the report carries the larger deficit.
-    // Pre-fix the cylinder deficit suppressed the reach one outright: this
-    // target is 2.10 outside the workspace and the report was 0.01, and the
-    // ratio is unbounded in the depth below the shoulder. An under-report in
-    // the right unit is worse than the over-report it replaced: a caller that
-    // overshoots converges, one that undershoots retries forever.
+    // This target is 2.10 outside the workspace while its cylinder deficit is
+    // 0.01, and the ratio is unbounded in the depth below the shoulder. An
+    // under-report is worse than an over-report: a caller that overshoots
+    // converges, one that undershoots retries forever.
     auto chain = fixtures::make_offset_plane_opw_chain<double>();
     auto params = fixtures::offset_plane_opw_parameters<double>();
     auto solver = opw_6r_solver<decltype(chain)>::make(chain, params);
@@ -143,9 +141,9 @@ TEST_CASE("OPW: the cylinder guard fires exactly where the radius is clamped")
 TEST_CASE("OPW: a shoulder family with a vanishing denominator emits nothing")
 {
     // Wrist center on the front shoulder point, so that family's law-of-cosines
-    // denominator 2*s1*c2 vanishes. Pre-fix the arc-cosine of zero stood in for
-    // the undefined angle and four branches carrying a quarter-turn shoulder
-    // angle reached the unverified channel; only the back family is defined.
+    // denominator 2*s1*c2 vanishes and only the back family is defined. An
+    // arc-cosine of zero standing in for the undefined angle would send four
+    // branches with a quarter-turn shoulder angle to the unverified channel.
     auto chain = fixtures::make_kr6_r900_opw_chain<double>();
     auto params = fixtures::kr6_r900_opw_parameters<double>();
     const Eigen::Vector3d center(params.a1, 0.0, params.c1);

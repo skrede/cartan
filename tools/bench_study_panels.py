@@ -82,7 +82,7 @@ def accuracy_reached(cells, _palette):
     is drawn from whatever the axis happens to bottom out at, so its length is a
     property of the view rather than of the measurement. The p95 is taken over
     every target the participant was given, unconverged ones included, which is
-    why the single-start arms reach a tenth of a metre."""
+    why the single-start arms reach a tenth of a meter."""
     figure, axis = plt.subplots(figsize=(9, 3.2))
     width = 0.16
     for offset, name in enumerate(ORDER):

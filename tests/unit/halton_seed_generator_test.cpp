@@ -124,11 +124,8 @@ TEST_CASE("halton_seed_generator seeds have low discrepancy", "[halton][generato
 
 TEST_CASE("halton_seed_generator handles more than ten joints", "[halton][generator][highdof]")
 {
-    // The prime base table historically held exactly ten entries, so a chain
-    // with more than ten joints read past the end of the table. Driving a
-    // 12-DOF chain across several restart indices triggers that access; under
-    // ASan / _GLIBCXX_ASSERTIONS the pre-fix out-of-bounds read aborts here,
-    // and after the fix every seed lands within its joint limits.
+    // A prime base table too short for the chain would be read past its end,
+    // which aborts here under ASan or _GLIBCXX_ASSERTIONS.
     auto chain = spp::fixtures::make_highdof_12r_chain_dynamic<double>();
     const int n = chain.num_joints();
     REQUIRE(n == 12);

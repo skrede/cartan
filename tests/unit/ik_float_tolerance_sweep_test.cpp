@@ -28,7 +28,7 @@
 // ============================================================================
 // Float IK convergence tolerance: reach x joint-count round-off sweep.
 //
-// float epsilon is ~1.19e-7, and a metre-scale forward-kinematics product
+// float epsilon is ~1.19e-7, and a meter-scale forward-kinematics product
 // accumulates round-off at O(reach * eps * sqrt(N)). Against a double FK oracle
 // (same geometry, same joint vector) the 95th-percentile floor is ~1e-6 m /
 // ~2.5e-7 rad, already at the double default of 1e-6. The float default of 1e-4
@@ -269,7 +269,7 @@ TEST_CASE("float IK converges at the swept preset",
 }
 
 // ----------------------------------------------------------------------------
-// Convergence over many random reachable targets on metre-scale float chains. The
+// Convergence over many random reachable targets on meter-scale float chains. The
 // gate ten times below the default catches a solver that refuses its last steps.
 //
 // Seeds near the known solution to keep out Levenberg-Marquardt basin-escape
@@ -345,7 +345,7 @@ TEST_CASE("float IK converges on nearly every nearby target",
     }
 
     std::printf(
-        "[ik-float-contrast] over %d metre-scale float targets: "
+        "[ik-float-contrast] over %d meter-scale float targets: "
         "conv@1e-5 = %d (%.1f%%), conv@preset = %d (%.1f%%)\n",
         total, conv_1e5, 100.0 * conv_1e5 / total,
         conv_preset, 100.0 * conv_preset / total);

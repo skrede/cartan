@@ -304,8 +304,7 @@ TEMPLATE_TEST_CASE("se2: small-omega exp/log round-trip preserves rotation",
         auto T = cartan::se2<S>::exp(v);
         auto recovered = T.log();
 
-        // Rotation must be recovered, not dropped to zero. On the pre-fix code
-        // recovered(0) is 0 for omega below the short-circuit -> 100% rel error.
+        // Rotation must be recovered, not dropped to zero.
         REQUIRE(std::abs(recovered(0) - omega) <= S(1e-5) * omega);
 
         // Translation part round-trips too.
@@ -319,8 +318,8 @@ TEST_CASE("se2: float rotation just below sqrt(epsilon) is not collapsed",
 {
     using S = float;
 
-    // omega ~ 0.0172 deg, just below sqrt(epsilon(float)) ~ 3.45e-4 where the
-    // historical branch fired and returned identity rotation.
+    // omega ~ 0.0172 deg, just below sqrt(epsilon(float)) ~ 3.45e-4, where a
+    // small-angle short-circuit would return the identity rotation.
     const S omega = S(3e-4);
     REQUIRE(omega < cartan::detail::sqrt_epsilon_v<S>);
 
@@ -333,7 +332,6 @@ TEST_CASE("se2: float rotation just below sqrt(epsilon) is not collapsed",
     REQUIRE(T.rotation().sin_angle() == Approx(std::sin(omega)).margin(S(1e-7)));
     REQUIRE(T.rotation().log() == Approx(omega).epsilon(S(1e-4)));
 
-    // Explicitly reject the pre-fix collapse-to-identity behavior.
     REQUIRE(std::abs(T.rotation().sin_angle()) > S(1e-6));
 }
 

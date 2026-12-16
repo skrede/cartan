@@ -128,7 +128,8 @@ public:
         if constexpr (N == dynamic)
             q.resize(n);
 
-        int halton_index = static_cast<int>(static_cast<std::uint32_t>(index) % period) + skip_count + 1; // +1 because halton_element(0) = 0
+        // The + 1 skips halton_element(0), which is 0.
+        int halton_index = static_cast<int>(static_cast<std::uint32_t>(index) % period) + skip_count + 1;
 
         for (int j = 0; j < n; ++j)
         {

@@ -146,10 +146,10 @@ TEST_CASE("3R solver: an unreachable target carries no substituted length")
 {
     // The inequality that failed is inside the distance-constraint subproblem,
     // whose error channel carries no payload, so the reason travels alone.
-    // Pre-fix the report carried 172.7444355, the distance from the target to
-    // the home end-effector position -- a length no inequality in this solve
-    // compared against anything, and one that vanishes for a target sitting at
-    // the home end-effector even when the failure is real.
+    // The distance from the target to the home end-effector position is no
+    // substitute: no inequality in this solve compares it against anything, and
+    // it vanishes for a target at the home end-effector even when the failure
+    // is real.
     auto chain = make_3r_chain(0.5, 0.3);
     const Eigen::Vector3d far_point(100.0, 100.0, 100.0);
     auto solver = spatial_3r_solver<zyz_3r_chain>::make(chain);

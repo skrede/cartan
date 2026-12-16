@@ -87,7 +87,7 @@ since dropped under the ceiling. There are no silent file exceptions.
 
 The register does not cover functions, and no row sanctions one. A function over the twenty-five
 line ceiling is settled in review against the same cohesion test — and, as the enforcement note
-above says, nothing fails over one. Seventy-four functions in the library headers alone are
+above says, nothing fails over one. Fifty-five functions in the library headers alone are
 currently over it, all of them unregistered because there is nothing to register them in. Read the
 register as the complete list of sanctioned *files*, never as an inventory of every over-limit
 unit.
