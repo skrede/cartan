@@ -58,6 +58,18 @@ axis_t<S> with_lead(const axis_t<S>& joint, S lead)
     return cartan::testing::unwrap(axis_t<S>::from_vector(screw), "with_lead");
 }
 
+// The frame reach of such a chain comes from its home pose alone.
+template <typename S>
+chain_t<S> with_axes_through_origin(const chain_t<S>& robot)
+{
+    std::vector<axis_t<S>> joints;
+    for (const auto& joint : robot.axes())
+    {
+        joints.push_back(axis_t<S>::revolute(joint.omega(), cartan::vector3<S>::Zero()));
+    }
+    return unbounded(robot.home(), joints);
+}
+
 template <typename S>
 std::int32_t unwrapped_joints(const chain_t<S>& chain)
 {
@@ -143,6 +155,11 @@ TEMPLATE_TEST_CASE("Every joint of a robot whose frame lies at its home tool wra
     const auto unit = GENERATE(1.0, 1000.0);
     CAPTURE(unit);
     check_every_joint_wraps<TestType>([=](const auto& arm, auto& rng) { return placed_at_home_tool(arm, TestType(unit), rng); });
+}
+
+TEMPLATE_TEST_CASE("Every joint wraps where all axes pass the origin of a frame in millimeters", "[ik][wrap]", float, double)
+{
+    check_every_joint_wraps<TestType>([](const auto& arm, auto& rng) { return placed_at_distance(with_axes_through_origin(arm), TestType(1000), TestType(0), rng); });
 }
 
 TEST_CASE("A lead of 2 mm within 10 m of the base frame does not wrap in float", "[ik][wrap]")

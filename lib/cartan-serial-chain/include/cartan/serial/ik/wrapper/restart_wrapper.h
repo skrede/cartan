@@ -26,6 +26,7 @@
 #include "cartan/serial/chain/joint_state.h"
 #include "cartan/serial/chain/chain_concept.h"
 
+#include <cmath>
 #include <limits>
 #include <cstdint>
 #include <utility>
@@ -391,7 +392,7 @@ private:
     {
         if constexpr (detail::has_set_lambda<InnerPolicy>)
         {
-            if (m_best_lambda > scalar_type(0))
+            if (m_best_lambda > scalar_type(0) && std::isfinite(m_best_lambda))
             {
                 m_inner.set_lambda(m_best_lambda);
             }

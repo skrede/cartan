@@ -198,9 +198,10 @@ When a solve with a single policy ends depends on the objective:
   one has converged, the solve returns the best candidate; without a candidate it
   reports the refusal.
 
-Every start has seeds of its own, also where the policy restarts itself: `projected_lm`
-and `restart_wrapper` continue the sequence behind the seeds the earlier starts used, so
-a larger budget buys new attempts. `setup()` begins the sequence anew.
+With a single policy every start has seeds of its own, also where the policy restarts
+itself: `projected_lm` and `restart_wrapper` continue the sequence behind the seeds the
+earlier starts used, so a larger budget buys new attempts. `setup()` begins the sequence
+anew.
 
 ### Query methods
 

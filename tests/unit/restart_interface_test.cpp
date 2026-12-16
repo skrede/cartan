@@ -159,3 +159,19 @@ TEST_CASE("The wrapper counts the restarts of every attempt of its inner policy"
     CHECK(wrapper.restarts() == 1);
     CHECK(wrapper.next_restart_index() == 107);
 }
+
+TEST_CASE("A wrapper set up again begins the seed sequence anew", "[ik][wrapper][seed]")
+{
+    const auto chain = cartan::fixtures::make_ur3e_chain<double>();
+    const cartan::convergence_criteria<double> criteria{1e-6, 1e-6, 5, 100};
+    wrapped<plm_t> used;
+    used.setup(chain, k_unreachable, k_seed, criteria);
+    used.step(chain, 200);
+    REQUIRE(used.restarts() == 1);
+    REQUIRE(used.next_restart_index() == 20);
+    used.setup(chain, k_unreachable, k_seed, criteria);
+
+    wrapped<plm_t> fresh;
+    fresh.setup(chain, k_unreachable, k_seed, criteria);
+    CHECK(used.next_restart_index() == fresh.next_restart_index());
+}

@@ -89,6 +89,8 @@ TEST_CASE("A seed on target outside the box costs one unit and starts a restart"
     const auto first = policy.step(chain, 1);
     CHECK(first.status == cartan::ik_status::running);
     CHECK(first.metrics.units_consumed == 1);
+    CHECK(policy.error_norm() == first.metrics.error_norm);
+    CHECK(cartan::detail::within_limits(policy.solution(), chain, 0.0));
     CHECK(drive(policy, chain).units == attempt_units);
     CHECK(policy.iterations() == attempt_units + 1);
 }
