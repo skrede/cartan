@@ -822,9 +822,9 @@ first three levels. It is not a measured crossover: no threshold on the
 computed value separates the poses where the fold is more accurate from those
 where it is not, and against folding only an exact zero the default changes the
 worst-case FK error by between -8% and +50% on the sweep recorded in the
-constant's comment in the header. The fold threshold was formerly a separate
-scalar argument of `make`; it is now a field of the bundle and validated with the
-rest, so a NaN, zero or negative threshold is refused. `length`, `direction` and
+constant's comment in the header. The fold threshold is a field of the
+bundle and validated with the rest, so a NaN, zero or negative threshold is
+refused. `length`, `direction` and
 `shoulder_singularity` are validated but not read. The lateral-offset cylinder
 guard inside `solve` takes no tolerance: it fires exactly when the wrist
 center's radius in that plane is below `|b|`.

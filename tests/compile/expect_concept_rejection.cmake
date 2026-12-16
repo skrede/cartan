@@ -1,7 +1,6 @@
 # Builds a target that must be rejected by a concept at the point of use, and
-# requires the diagnostic to say so. The near-miss it builds failed to compile
-# before the concepts were tightened too, deep inside the seed generator, so a
-# check that only asks whether the build failed would pass on the old concepts.
+# requires the diagnostic to say so: without the concept the build fails as
+# well, deep inside the seed generator.
 
 foreach (required BUILD_DIR TARGET)
     if (NOT DEFINED ${required})

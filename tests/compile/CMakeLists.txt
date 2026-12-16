@@ -46,9 +46,8 @@ add_executable(concept_strictness_test concept_strictness_test.cpp)
 target_link_libraries(concept_strictness_test PRIVATE cartan::cartan)
 add_test(NAME concept_strictness_test COMMAND concept_strictness_test)
 
-# The near-miss also failed to compile before the concepts were tightened, deep
-# in the seed generator, so the test checks what the diagnostic says rather than
-# only that the build failed. It drives the build tool, hence RUN_SERIAL.
+# Without the concept the near-miss fails to build as well, so the test checks
+# what the diagnostic says. It drives the build tool, hence RUN_SERIAL.
 add_executable(concept_near_miss EXCLUDE_FROM_ALL concept_near_miss.cpp)
 target_link_libraries(concept_near_miss PRIVATE cartan::cartan)
 add_test(NAME concept_rejection_names_the_constraint

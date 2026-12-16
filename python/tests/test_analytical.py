@@ -807,9 +807,7 @@ def test_opw_orientation_tolerance_gates_independently() -> None:
     """The orientation keyword reaches the FK back-check's orientation field.
 
     The smallest positive threshold needs no residual band: no residual of a
-    posed target is below it, so every branch must be refused. Before this
-    keyword existed, position_tolerance bound both halves of the check, and a
-    caller had no way to tighten one alone.
+    posed target is below it, so every branch must be refused.
     """
     smallest = np.nextafter(0.0, 1.0)
     chain = _make_kr6_opw_chain()

@@ -3,12 +3,8 @@
 ///        at setup, reports the refusal under its own failure reason, and
 ///        reports a solve policy's own refused option the same way.
 ///
-/// Measured before the refusal existed, on this fixture: an infinite pair of
-/// tolerances made every pose pass the strict-less-than convergence test, so the
-/// solve reported success at the seed with a pose error of 2.45; a NaN and a
-/// negative tolerance can never be passed, so both solves ran out their budget
-/// and were reported as diverged (float) or iteration_limit (double). Zero stays
-/// legal: it never converges and runs until a budget or a stall ends the solve.
+/// Zero stays legal: it never converges and runs until a budget or a stall ends
+/// the solve.
 
 #include "../support/kinematics_helpers.h"
 

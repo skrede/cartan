@@ -3,7 +3,7 @@
 //
 // The module shipped one verification tolerance for every scalar, 1e-6 in both
 // fields: about eight float epsilons, below what a float forward map reconstructs
-// on a metre-scale arm, and the Pieper defaults copy its position field into the
+// on a meter-scale arm, and the Pieper defaults copy its position field into the
 // subproblem and shoulder gates. A target the mechanism demonstrably reaches is
 // therefore reported as a whole-solve failure.
 //

@@ -1,12 +1,6 @@
 /// @file composite_tolerance_refusal_test.cpp
 /// @brief The restart wrapper and the exhaustive runner refuse a NaN, infinite
 ///        or negative tolerance before running any attempt.
-///
-/// Measured before the refusal existed: the wrapper handed bad criteria to its
-/// inner policy and ran whatever that policy made of them, so one that did not
-/// check its tolerances converged or ran its budget; the exhaustive runner ran
-/// every restart under refused criteria and returned no solutions and no failure,
-/// and a NaN dedup tolerance kept every candidate as distinct.
 
 #include "../support/kinematics_helpers.h"
 

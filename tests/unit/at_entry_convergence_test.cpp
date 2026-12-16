@@ -3,12 +3,6 @@
 ///        after one work unit, by every native policy, and every pass that
 ///        detects convergence bills one unit. projected_lm restarts instead when
 ///        the pose is reachable only outside the box.
-///
-/// Measured before the rule held: lm, newton_raphson and lbfgsb billed zero
-/// units for a detecting pass, so a runner driven one step at a time under
-/// min_error_norm stopped long before solve() did; the clamping policies tested
-/// the clamped seed, so newton_raphson reported an on-target seed a full turn
-/// outside the box as stalled and lbfgsb and projected_lm ran on past it.
 
 #include "../support/kinematics_helpers.h"
 #include "../support/joint_limits_helpers.h"
