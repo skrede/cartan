@@ -95,19 +95,19 @@ endif ()
 
 install(TARGETS _core LIBRARY DESTINATION cartan)
 
+# The module is built as _core but installed as cartan._core, where an import
+# from _core leads nowhere. The pattern makes the import of the submodule relative.
 nanobind_add_stub(
     _core_stub
     MODULE _core
     OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/_core.pyi
+    PATTERN_FILE "${CMAKE_CURRENT_SOURCE_DIR}/cmake/core_stub_patterns.txt"
     PYTHON_PATH $<TARGET_FILE_DIR:_core>
     DEPENDS _core
 )
 
-# Separate stub for the cartan.analytical submodule. nanobind_add_stub on the
-# parent module emits `from . import analytical as analytical` in _core.pyi but
-# does not recurse into the submodule's symbol table, so a dedicated invocation
-# is required for pyright / mypy to resolve cartan.analytical.solve_pieper_6r
-# and the other 11 names registered in analytical_bindings.cpp.
+# The stub of _core imports the submodule but does not describe its contents, so
+# pyright and mypy need a separate stub for cartan.analytical.
 nanobind_add_stub(
     _analytical_stub
     MODULE _core.analytical

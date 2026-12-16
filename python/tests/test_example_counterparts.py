@@ -54,7 +54,7 @@ def test_every_cpp_example_is_represented_in_python_reference() -> None:
 def test_python_reference_contains_install_and_composition_callouts() -> None:
     text = _docs_text()
     assert EDITABLE_RECIPE in text
-    for token in ("meshcat", "hpp-fcl", "toppra", "cartan-serial-dynamics"):
+    for token in ("meshcat", "hpp-fcl", "toppra", "Pinocchio"):
         assert token in text
     for heading in (
         "Visualization",

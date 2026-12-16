@@ -1,0 +1,2 @@
+^_core\.analytical$:
+    from . import analytical as analytical

@@ -92,9 +92,36 @@ def test_ik_config_mutable_fields() -> None:
 
 
 def test_ik_config_repr_populated() -> None:
-    rep = repr(cartan.IkConfig(position_tol=1e-7))
-    assert "IkConfig" in rep
-    assert "position_tol" in rep
+    rep = repr(cartan.IkConfig(
+        max_iterations_per_attempt=50,
+        max_total_work_units=300,
+        position_tol=1e-7,
+        orientation_tol=1e-5,
+        objective=cartan.IkObjective.min_joint_distance,
+        halton_seed=7,
+        characteristic_length=0.25,
+        error_weight=np.array([1, 1, 1, 10, 10, 10]),
+    ))
+    assert rep.startswith("IkConfig(")
+    for field in (
+        "max_iterations_per_attempt=50",
+        "max_total_work_units=300",
+        "position_tol=1e-07",
+        "orientation_tol=1e-05",
+        "objective=IkObjective.min_joint_distance",
+        "halton_seed=7",
+        "characteristic_length=0.25",
+    ):
+        assert field in rep
+    weight = rep.split("error_weight=[")[1].split("]")[0]
+    assert [float(value) for value in weight.split(", ")] == [1, 1, 1, 10, 10, 10]
+
+
+def test_ik_config_repr_shows_the_defaults() -> None:
+    rep = repr(cartan.IkConfig())
+    assert "objective=IkObjective.speed" in rep
+    assert "characteristic_length=1," in rep
+    assert "error_weight=[1, 1, 1, 1, 1, 1]" in rep
 
 
 def test_ik_config_characteristic_length() -> None:

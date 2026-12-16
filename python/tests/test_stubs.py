@@ -1,9 +1,11 @@
 """Strict type-checker gate on _stubs_sample.py.
 
 Runs pyright and mypy as subprocesses against the sample script that exercises
-every public binding. Both tests are marked slow because invoking external
-static-analysis tools takes several seconds, putting them outside the wall-time
-budget of the primary fast suite.
+every public binding. Both of these tests are marked slow because invoking
+external static-analysis tools takes several seconds, putting them outside the
+wall-time budget of the primary fast suite. The import of the analytical
+submodule, without which neither checker resolves it, has a test that needs no
+checker.
 
 Each checker is run twice: once on the sample, which must pass, and once on a
 copy whose optional magnitude annotation is narrowed to a bare ``float``, which
@@ -32,6 +34,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import shutil
 import subprocess
 import sysconfig
@@ -133,6 +136,12 @@ VACUOUS = (
     "narrowing the optional magnitude to a bare float drew no complaint, so "
     "this run resolved no stubs, or resolved a stale installed copy of the "
     "package rather than the one under test. A pass here means nothing.\n")
+
+
+def test_core_stub_imports_analytical_from_the_package() -> None:
+    stub = (_typed_package_parent() / "cartan" / "_core.pyi").read_text(encoding="utf-8")
+    assert re.search(r"^\s*from \. import analytical as analytical$", stub, re.MULTILINE)
+    assert not re.search(r"^\s*(?:from|import) _core\b", stub, re.MULTILINE)
 
 
 @pytest.mark.slow

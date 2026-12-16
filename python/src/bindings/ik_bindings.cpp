@@ -38,6 +38,7 @@ using py_robust_runner = cartan::basic_ik_runner<cartan::robust_ik_runner<KC>>;
 using py_dual_runner   = cartan::dual_ik_runner<KC>;
 
 using cartan::python::format_double;
+using cartan::python::format_doubles;
 
 /// Validate target finiteness + q_seed.size() == chain.num_joints().
 /// Raises Python ValueError on failure (per the iterative IK hard-fail contract).
@@ -193,7 +194,10 @@ void register_ik(nb::module_& m)
                      + ", max_total_work_units=" + std::to_string(c.max_total_work_units)
                      + ", position_tol=" + format_double(c.position_tol)
                      + ", orientation_tol=" + format_double(c.orientation_tol)
-                     + ", halton_seed=" + std::to_string(c.halton_seed) + ")";
+                     + ", objective=" + nb::str(nb::cast(c.objective)).c_str()
+                     + ", halton_seed=" + std::to_string(c.halton_seed)
+                     + ", characteristic_length=" + format_double(c.characteristic_length)
+                     + ", error_weight=" + format_doubles({c.error_weight.data(), 6}) + ")";
             });
 
     // ------------------------------------------------------------------

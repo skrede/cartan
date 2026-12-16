@@ -8,10 +8,11 @@
 /// std::to_chars floating-point overloads would be cleaner but are marked
 /// unavailable below the macOS 13.3 SDK deployment target the wheels target.
 
+#include <span>
 #include <array>
 #include <cstdio>
-#include <cstdlib>
 #include <string>
+#include <cstdlib>
 
 namespace cartan::python
 {
@@ -29,6 +30,16 @@ inline std::string format_double(double value)
     }
     const int written = std::snprintf(buffer.data(), buffer.size(), "%.17g", value);
     return std::string(buffer.data(), static_cast<std::size_t>(written > 0 ? written : 0));
+}
+
+inline std::string format_doubles(std::span<const double> values)
+{
+    std::string text = "[";
+    for (const double value : values)
+    {
+        text += (text.size() > 1 ? ", " : "") + format_double(value);
+    }
+    return text + "]";
 }
 
 }
