@@ -198,13 +198,13 @@ inline VectorXd validated_reference(const char *fn_name, const KC &chain, const 
 
 inline VectorXd unwrap_solution(const KC &chain, const VectorXd &q, const VectorXd &reference)
 {
-    VectorXd out        = q;
-    const auto &limits  = chain.limits();
-    const double tol    = cartan::detail::default_feasibility_tol<double>();
-    const double length = chain.home().translation().norm();
+    VectorXd out       = q;
+    const auto &limits = chain.limits();
+    const double tol   = cartan::detail::default_feasibility_tol<double>();
+    const double reach = cartan::detail::frame_reach(chain);
     for(int i = 0; i < chain.num_joints(); ++i)
     {
-        if(!cartan::detail::is_zero_pitch_revolute(chain.axis(i), length))
+        if(!cartan::detail::is_zero_pitch_revolute(chain.axis(i), reach))
         {
             continue;
         }

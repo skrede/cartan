@@ -100,7 +100,7 @@ cartan::ik_result<double, 1> solve_from_3_1(Runner runner, cartan::ik_objective 
 
 TEST_CASE("Only an unbounded zero-pitch revolute joint wraps", "[ik][wrap]")
 {
-    using cartan::detail::wraps;
+    const auto wraps = [](const chain_1r& chain, int joint) { return cartan::detail::wraps(chain, joint, cartan::detail::frame_reach(chain)); };
     CHECK(wraps(one_joint(revolute(), -inf, inf), 0));
     CHECK_FALSE(wraps(one_joint(revolute(), -3 * pi, 3 * pi), 0));
     CHECK_FALSE(wraps(one_joint(revolute(), -1.0, inf), 0));

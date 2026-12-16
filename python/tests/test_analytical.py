@@ -76,7 +76,9 @@ def _kr6_opw_params() -> cartan.OPWParameters:
     )
 
 
-def _make_3r_zyz_chain(lo: float, hi: float) -> cartan.KinematicChain:
+def _make_3r_zyz_chain(
+    lo: float, hi: float, reach: float = 0.8,
+) -> cartan.KinematicChain:
     axes = [
         cartan.ScrewAxis.revolute(
             np.array([0.0, 0.0, 1.0], dtype=np.float64),
@@ -92,7 +94,7 @@ def _make_3r_zyz_chain(lo: float, hi: float) -> cartan.KinematicChain:
         ),
     ]
     home = _se3_from_rotation_translation(
-        cartan.SO3.identity(), np.array([0.8, 0.0, 0.0], dtype=np.float64))
+        cartan.SO3.identity(), np.array([reach, 0.0, 0.0], dtype=np.float64))
     limits = [cartan.JointLimits(lo, hi)] * 3
     return cartan.KinematicChain(home, axes, limits)
 
@@ -319,12 +321,16 @@ def _tilted_millimeter_chain(
         placed, axes, [cartan.JointLimits(lo, hi)] * len(axes))
 
 
-def test_unwrapped_3r_turns_every_joint_of_a_tilted_millimeter_chain() -> None:
+@pytest.mark.parametrize(
+    "reach", [0.8, 0.0], ids=["tool_away_from_frame", "tool_at_frame"])
+def test_unwrapped_3r_turns_every_joint_of_a_tilted_millimeter_chain(
+    reach: float,
+) -> None:
     q_known = np.array([0.3, 0.5, -0.2], dtype=np.float64) + 2.0 * np.pi
     rng = np.random.default_rng(seed=7)
     for _ in range(50):
         chain = _tilted_millimeter_chain(
-            _make_3r_zyz_chain(-np.pi, np.pi),
+            _make_3r_zyz_chain(-np.pi, np.pi, reach),
             cartan.SO3.exp(rng.uniform(-np.pi, np.pi, size=3)),
             np.pi, 3.0 * np.pi)
         target = cartan.forward_kinematics(chain, q_known)
