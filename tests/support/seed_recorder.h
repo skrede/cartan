@@ -12,6 +12,7 @@
 #include <memory>
 #include <vector>
 #include <utility>
+#include <concepts>
 
 namespace cartan::testing
 {
@@ -24,7 +25,13 @@ struct seed_recorder : Policy
     using scalar_type = typename Policy::scalar_type;
     using position_type = typename cartan::joint_state<scalar_type, Policy::joints>::position_type;
 
-    explicit seed_recorder(Policy policy = Policy{})
+    seed_recorder()
+        requires std::default_initializable<Policy>
+        : seed_recorder(Policy{})
+    {
+    }
+
+    explicit seed_recorder(Policy policy)
         : Policy(std::move(policy))
         , seeds(std::make_shared<std::vector<position_type>>())
     {
