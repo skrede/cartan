@@ -12,10 +12,11 @@
 # There is one record per coverage instrument, and this one is GCC's. The flavors
 # disagree about which headers produce records at all: Clang's emits entries for
 # implicitly-defined special members and attributes them to the declaring line,
-# GCC's emits none, and three headers differ -- ik/ik_result.h, urdf/error.h and
-# urdf/schema.h carry a row here and none in Clang's record, while no header goes
-# the other way. Sharing one record would force the check to stop refuting a whole
-# class of row, which is how a wrong row survives.
+# GCC's emits none, and four headers differ -- ik/ik_result.h, urdf/error.h,
+# urdf/schema.h and ik/solver/exhaustive_types.h carry a row here and none in
+# Clang's record, while no header goes the other way. Sharing one record would
+# force the check to stop refuting a whole class of row, which is how a wrong row
+# survives.
 #
 # One row per header: the path, then the reason. A reason is legitimate only when
 # a reader holding nothing but this repository can check it. Three reasons say
@@ -73,6 +74,7 @@ lib/cartan-serial-chain/include/cartan/serial/fk/kinematics.h                   
 lib/cartan-serial-chain/include/cartan/serial/ik.h                                      declaration-only
 lib/cartan-serial-chain/include/cartan/serial/ik/ik.h                                   declaration-only
 lib/cartan-serial-chain/include/cartan/serial/ik/ik_result.h                            declaration-only
+lib/cartan-serial-chain/include/cartan/serial/ik/solver/exhaustive_types.h              declaration-only
 lib/cartan-serial-chain/include/cartan/serial_chain.h                                   declaration-only
 lib/cartan-urdf/include/cartan/urdf/error.h                                             declaration-only
 lib/cartan-urdf/include/cartan/urdf/schema.h                                            declaration-only

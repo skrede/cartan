@@ -10,9 +10,10 @@
 # accumulate.
 #
 # There is one record per coverage instrument, and this one is Clang's. It is
-# three rows shorter than GCC's because Clang emits records for implicitly-defined
+# four rows shorter than GCC's because Clang emits records for implicitly-defined
 # special members and attributes them to the declaring line, so urdf/error.h,
-# urdf/schema.h and ik/ik_result.h are named by this instrument and not by GCC's.
+# urdf/schema.h, ik/ik_result.h and ik/solver/exhaustive_types.h are named by this
+# instrument and not by GCC's.
 # The difference runs one way only: every header GCC's report names, this one names
 # too. Sharing one record would force the check to stop refuting a whole class of
 # row, which is how a wrong row survives.
