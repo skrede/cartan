@@ -310,7 +310,7 @@ private:
         position_type y_k = m_gradient - g_old;
         scalar_type ys = y_k.dot(s_k);
 
-        if (ys > std::numeric_limits<scalar_type>::epsilon())
+        if (ys > scalar_type(0))
         {
             if (static_cast<int>(m_s_history.size()) >= m_options.history_depth)
             {
@@ -323,7 +323,7 @@ private:
             m_rho_history.push_back(scalar_type(1) / ys);
 
             scalar_type yy = y_k.squaredNorm();
-            if (yy > std::numeric_limits<scalar_type>::epsilon())
+            if (yy > scalar_type(0))
             {
                 m_gamma = ys / yy;
             }

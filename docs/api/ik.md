@@ -966,6 +966,13 @@ Reference: Byrd, Lu, Nocedal, Zhu, "A Limited Memory Algorithm for Bound
 `setup()` validates `line_search_c`, `line_search_shrink`, `stall_threshold`
 and `divergence_factor`.
 
+An `error_weight` that scales all six components by the same factor between 0.001
+and 10 leaves the solver converging about as often as the unit weight does, in
+`float` and `double` alike. The first step is the bare gradient, so most solves fail
+at uniform weights below about 3e-4 in `float` and 1e-8 in `double`. Unequal weights
+can make convergence slow: with the linear components at 0.1 and the angular ones at
+1, between 3 and 24% of the targets near the seed were reached.
+
 ### cartan::projected_lm
 
 <!-- cartan:unbuilt kind=declaration -->
