@@ -14,7 +14,9 @@
 #include <cstddef>
 #include <numeric>
 #include <utility>
+#include <iterator>
 #include <algorithm>
+#include <type_traits>
 
 namespace cartan::detail
 {
@@ -40,6 +42,29 @@ typename Chain::scalar_type mid_range_distance(
     return displacement.norm();
 }
 
+/// Sorts indices rather than the solutions, which Eigen over-aligns: MSVC's
+/// stable_sort buffers its elements in a std::aligned_storage, and that type
+/// rejects an extended alignment.
+template <typename Result, typename KeyOf>
+void stable_sort_by(std::vector<Result>& solutions, const KeyOf& key_of)
+{
+    std::vector<std::invoke_result_t<const KeyOf&, const Result&>> keys;
+    keys.reserve(solutions.size());
+    std::ranges::transform(solutions, std::back_inserter(keys), key_of);
+
+    std::vector<std::size_t> order(solutions.size());
+    std::iota(order.begin(), order.end(), std::size_t{0});
+    std::ranges::stable_sort(order, {}, [&](std::size_t i) { return keys[i]; });
+
+    std::vector<Result> ranked;
+    ranked.reserve(solutions.size());
+    for (const std::size_t i : order)
+    {
+        ranked.push_back(std::move(solutions[i]));
+    }
+    solutions = std::move(ranked);
+}
+
 template <chain Chain>
 void rank_solutions(
     std::vector<ik_result<typename Chain::scalar_type, Chain::joints>>& solutions,
@@ -54,15 +79,15 @@ void rank_solutions(
     switch (strategy)
     {
         case ranking_strategy::distance_to_seed:
-            std::ranges::stable_sort(solutions, {}, to_seed);
+            stable_sort_by(solutions, to_seed);
             break;
 
         case ranking_strategy::min_error:
-            std::ranges::stable_sort(solutions, {}, [](const auto& found) { return found.final_error_norm; });
+            stable_sort_by(solutions, [](const auto& found) { return found.final_error_norm; });
             break;
 
         case ranking_strategy::mid_range:
-            std::ranges::stable_sort(solutions, {}, to_middle);
+            stable_sort_by(solutions, to_middle);
             break;
     }
 }
