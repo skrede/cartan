@@ -939,7 +939,8 @@ Public alias for the built-in Levenberg-Marquardt solver. Body-frame
 Newton-Raphson with trust-region damping (Nielsen-style lambda update).
 Each step: compute FK, body-frame error, Jacobian, Hessian approximation
 `H = J^T J`, gradient `g = J^T V_b`, solve `(H + lambda*I) dq = g`,
-evaluate gain ratio, accept/reject step, update lambda.
+evaluate gain ratio, accept/reject step, update lambda. The gain ratio is
+evaluated whenever the predicted reduction is positive, however small.
 
 Reference: Lynch & Park, Modern Robotics, Section 6.2.2, pp. 225-229.
            Nielsen, "Damping Parameter in Marquardt's Method", 1999.

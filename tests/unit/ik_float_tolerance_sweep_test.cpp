@@ -28,27 +28,11 @@
 // ============================================================================
 // Float IK convergence tolerance: reach x joint-count round-off sweep.
 //
-// The IK convergence gate `convergence_criteria<Scalar>` historically defaulted
-// its position/orientation tolerance to 1e-6 for every Scalar. Two floors sit
-// above that gate in float and are measured here:
-//
-//   1. FLOAT FK ROUND-OFF FLOOR (fundamental). float epsilon ~1.19e-7; a
-//      metre-scale forward-kinematics product accumulates round-off at
-//      O(reach * eps * sqrt(N)). Measured against a double FK oracle (same
-//      geometry, same joint vector) the 95th-percentile floor is ~1e-6 m /
-//      ~2.5e-7 rad -- already at the 1e-6 gate.
-//   2. FLOAT SOLVER RESIDUAL FLOOR (binding). The Levenberg-Marquardt stepper's
-//      own float residual floors well above the FK round-off floor: on
-//      metre-scale chains its achievable pose residual is broadly distributed in
-//      the ~1e-5..5e-4 band. THIS is the constraint that actually gates a float
-//      solve -- the runner tests the solver's residual against the tolerance, so
-//      the tolerance must clear the solver floor, not merely the FK floor.
-//
-// The float default is set to 1e-4 (position and orientation): ~100x the
-// measured FK round-off floor and inside the solver residual band, so a float
-// solve can terminate as converged where a 1e-6 gate can never be met. The
-// double default is left at exactly 1e-6 (double FK round-off floors near 1e-13,
-// far below the gate).
+// float epsilon is ~1.19e-7, and a metre-scale forward-kinematics product
+// accumulates round-off at O(reach * eps * sqrt(N)). Against a double FK oracle
+// (same geometry, same joint vector) the 95th-percentile floor is ~1e-6 m /
+// ~2.5e-7 rad, already at the double default of 1e-6. The float default of 1e-4
+// clears that floor by about a hundredfold.
 //
 // RECORDED FK ROUND-OFF SWEEP (float vs double oracle, 512 samples/cell over the
 // reach x joint-count grid; position m, orientation rad). Live figures are
@@ -64,8 +48,7 @@
 //   lbr iiwa  (7, 1.3)   | 1.3e-06      | 2.2e-06  | 3.1e-07      | 4.1e-07
 //
 //   grid aggregate: pos p95 1.0e-06 m (max 2.3e-06), ori p95 2.5e-07 rad
-//   (max 4.3e-07). Float IK convergence contrast (metre-scale, near-solution
-//   seed): a 1e-6 gate terminates ~0% of solves, the 1e-4 preset ~56%.
+//   (max 4.3e-07).
 //
 // The live asserts recompute the floor and gate against the measured figures, so
 // the table is documentation, not the source of truth.
@@ -210,8 +193,7 @@ TEST_CASE("float FK round-off floor bounds the IK tolerance preset",
         static_cast<double>(cartan::detail::default_orientation_tol_v<float>));
 
     // (b) PRESET SUFFICIENCY: the float default must sit safely (>= 5x) above
-    // the measured 95th-percentile FK round-off floor. This fails on the pre-fix
-    // code where the float default is 1e-6 (below the measured float floor).
+    // the measured 95th-percentile FK round-off floor.
     const float float_pos_tol = cartan::convergence_criteria<float>{}.position_tol;
     const float float_ori_tol = cartan::convergence_criteria<float>{}.orientation_tol;
 
@@ -236,11 +218,10 @@ TEST_CASE("float FK round-off floor bounds the IK tolerance preset",
 }
 
 // ----------------------------------------------------------------------------
-// Two-way float IK demonstration: a forced 1e-6 gate cannot converge, the swept
-// preset does -- convergence re-verified via FK + twist-error (not the solver's
-// self-reported status).
+// Float IK convergence at the default tolerance, re-verified via FK + twist error
+// rather than the solver's self-reported status.
 // ----------------------------------------------------------------------------
-TEST_CASE("float IK converges at the swept preset but not at a forced 1e-6 gate",
+TEST_CASE("float IK converges at the swept preset",
     "[ik][float][convergence]")
 {
     using Chain = cartan::kinematic_chain<float, 7>;
@@ -254,30 +235,11 @@ TEST_CASE("float IK converges at the swept preset but not at a forced 1e-6 gate"
 
     Eigen::Vector<float, 7> q0 = Eigen::Vector<float, 7>::Zero();
 
-    // Generous budget so a failure is a floor issue, not an exhausted budget.
     const int max_attempt = 800;
     const int max_units = 1600;
 
-    // RED: force the historical 1e-6 gate. The float residual floors above it,
-    // so the runner exhausts its budget without ever reporting convergence.
-    {
-        cartan::basic_ik_runner<cartan::lm<Chain>> solver;
-        cartan::convergence_criteria<float> forced;
-        forced.position_tol = 1e-6f;
-        forced.orientation_tol = 1e-6f;
-        forced.max_iterations_per_attempt = max_attempt;
-        forced.max_total_work_units = max_units;
-
-        solver.setup(chain, target, q0, forced);
-        auto result = solver.solve();
-
-        REQUIRE_FALSE(result.has_value());
-    }
-
-    // GREEN: the DEFAULT float criteria carry the swept preset. The solve
-    // converges; re-verify the pose independently via FK + twist error rather
-    // than trusting the solver's self-reported status. In se3::log() the head
-    // block is angular (orientation) and the tail block is linear (position).
+    // In se3::log() the head block is angular (orientation) and the tail block is
+    // linear (position).
     {
         cartan::basic_ik_runner<cartan::lm<Chain>> solver;
         cartan::convergence_criteria<float> criteria; // swept float preset
@@ -301,24 +263,17 @@ TEST_CASE("float IK converges at the swept preset but not at a forced 1e-6 gate"
             static_cast<double>(criteria.position_tol),
             static_cast<double>(criteria.orientation_tol));
 
-        // Converged within the swept preset...
         REQUIRE(pos_err < static_cast<double>(criteria.position_tol));
         REQUIRE(ori_err < static_cast<double>(criteria.orientation_tol));
-
-        // ...yet the achieved float accuracy is above the historical 1e-6 gate,
-        // which is exactly why the forced-1e-6 run above cannot terminate.
-        REQUIRE(pos_err > 1e-6);
     }
 }
 
 // ----------------------------------------------------------------------------
-// Statistical convergence contrast: across many random reachable targets on
-// metre-scale float chains, a 1e-6 gate almost never terminates while the swept
-// preset terminates on a large fraction -- generalizing the single two-way
-// demonstration and recording where the float solver residual floor sits.
+// Convergence over many random reachable targets on metre-scale float chains. The
+// gate ten times below the default catches a solver that refuses its last steps.
 //
-// Seeds near the known solution to isolate the numerical residual floor from
-// Levenberg-Marquardt basin-escape failures. Deterministic (fixed generator).
+// Seeds near the known solution to keep out Levenberg-Marquardt basin-escape
+// failures. Deterministic (fixed generator).
 // ----------------------------------------------------------------------------
 namespace
 {
@@ -328,7 +283,7 @@ void convergence_contrast(
     const cartan::kinematic_chain<float, N>& chain,
     std::mt19937_64& rng,
     int trials,
-    int& conv_1e6,
+    int& conv_1e5,
     int& conv_preset,
     int& total)
 {
@@ -350,13 +305,13 @@ void convergence_contrast(
         {
             cartan::basic_ik_runner<cartan::lm<cartan::kinematic_chain<float, N>>> s;
             cartan::convergence_criteria<float> c;
-            c.position_tol = 1e-6f;
-            c.orientation_tol = 1e-6f;
+            c.position_tol = 1e-5f;
+            c.orientation_tol = 1e-5f;
             c.max_iterations_per_attempt = 800;
             c.max_total_work_units = 1600;
             s.setup(chain, target, q0, c);
             if (s.solve().has_value())
-                ++conv_1e6;
+                ++conv_1e5;
         }
         {
             cartan::basic_ik_runner<cartan::lm<cartan::kinematic_chain<float, N>>> s;
@@ -372,37 +327,31 @@ void convergence_contrast(
 
 }
 
-TEST_CASE("float IK: swept preset terminates where a 1e-6 gate cannot",
+TEST_CASE("float IK converges on nearly every nearby target",
     "[ik][float][convergence]")
 {
     std::mt19937_64 rng(0xABCDEFu);
-    int conv_1e6 = 0;
+    int conv_1e5 = 0;
     int conv_preset = 0;
     int total = 0;
 
     {
         auto chain = cartan::test::make_lbr_iiwa_chain<float>();
-        convergence_contrast(chain, rng, 75, conv_1e6, conv_preset, total);
+        convergence_contrast(chain, rng, 75, conv_1e5, conv_preset, total);
     }
     {
         auto chain = cartan::test::make_kr6_sixx_chain<float>();
-        convergence_contrast(chain, rng, 75, conv_1e6, conv_preset, total);
+        convergence_contrast(chain, rng, 75, conv_1e5, conv_preset, total);
     }
 
     std::printf(
         "[ik-float-contrast] over %d metre-scale float targets: "
-        "conv@1e-6 = %d (%.1f%%), conv@preset = %d (%.1f%%)\n",
-        total, conv_1e6, 100.0 * conv_1e6 / total,
+        "conv@1e-5 = %d (%.1f%%), conv@preset = %d (%.1f%%)\n",
+        total, conv_1e5, 100.0 * conv_1e5 / total,
         conv_preset, 100.0 * conv_preset / total);
 
-    // The historical 1e-6 gate is essentially unreachable in float: the solver
-    // residual floors above it, so almost nothing terminates as converged.
-    REQUIRE(conv_1e6 <= total / 10);
-
-    // The swept preset lifts the gate above the float solver residual floor for
-    // a large fraction of targets -- the float solve is genuinely unblocked.
-    REQUIRE(conv_preset >= total / 4);
-    REQUIRE(conv_preset > 5 * conv_1e6);
+    REQUIRE(10 * conv_1e5 >= 9 * total);
+    REQUIRE(20 * conv_preset >= 19 * total);
 }
 
 #endif

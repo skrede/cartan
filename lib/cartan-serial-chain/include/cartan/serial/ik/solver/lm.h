@@ -213,10 +213,10 @@ public:
             position_type dq = A.ldlt().solve(g);
 
             // Guard against a diverged trust region. When the achievable pose
-            // residual floors above the requested tolerance (common in float),
-            // no trial step reduces the error, so every step is rejected and
-            // the Nielsen update grows lambda without bound until it overflows
-            // to a non-finite value. A non-finite damping parameter yields a
+            // residual floors above the requested tolerance, no trial step
+            // reduces the error, so every step is rejected and the Nielsen
+            // update grows lambda without bound until it overflows to a
+            // non-finite value. A non-finite damping parameter yields a
             // non-finite increment, which would push a non-finite rotation
             // vector into the exponential map. Terminate the attempt as a clean
             // divergence (the error channel) rather than stepping into
@@ -294,7 +294,7 @@ private:
         scalar_type error_new_sq = V_b_trial.squaredNorm();
         scalar_type predicted_reduction = (dq.transpose() * (m_lambda * dq + g)).value();
         scalar_type rho{0};
-        if (std::abs(predicted_reduction) > std::numeric_limits<scalar_type>::epsilon())
+        if (predicted_reduction > scalar_type(0))
         {
             rho = (error_old_sq - error_new_sq) / predicted_reduction;
         }
