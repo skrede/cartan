@@ -310,7 +310,9 @@ private:
         position_type y_k = m_gradient - g_old;
         scalar_type ys = y_k.dot(s_k);
 
-        if (ys > scalar_type(0))
+        // Skips a curvature at rounding level, as L-BFGS-B 3.0 does in mainlb
+        // (Morales and Nocedal, ACM TOMS 38(1), 2011).
+        if (ys > std::numeric_limits<scalar_type>::epsilon() * std::abs(g_old.dot(s_k)))
         {
             if (static_cast<int>(m_s_history.size()) >= m_options.history_depth)
             {
