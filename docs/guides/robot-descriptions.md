@@ -47,11 +47,13 @@ The description above is `ur_description` from
 at `4.3.1`; `package_roots` names the directory that package sits in, so
 `package://ur_description/...` resolves under it.
 
-Both `args` entries are load-bearing. Without `ur_type` the description falls
-back to its own default, `ur5x`, which is a placeholder directory shipping no
-`config/`, and the load then fails on a joint-limits file that is not there --
-`unresolved_asset`, naming the full path under `config/ur5x/` it could not
-reach. The fix is the missing argument, not your `package_roots`.
+Both `args` entries are load-bearing. The description's root element reads `name`
+before the line that gives it a default, so without it the load fails with
+`unresolved_arg`. Without `ur_type` the description falls back to its own default, `ur5x`, which is a
+placeholder that ships no `config/` directory, and the load then fails on a
+configuration file that is not there -- `unresolved_asset`, naming the full path
+under `config/ur5x/` it could not reach. The fix is the missing argument, not
+your `package_roots`.
 
 `Scalar` may be `float` as well as `double`. A description whose numbers are
 good `double`s but overflow the narrower type is refused rather than quietly
@@ -123,9 +125,10 @@ and the only evaluator a Cartan build carries.
 It needs nothing outside the C++ standard library, and the expressions it
 evaluates can reach neither the filesystem, the network, nor the process: the
 grammar has no `open` and no way to name one. It handles `<xacro:arg>`,
-`<xacro:property>`, `<xacro:macro>`, `<xacro:include>`, a numeric and boolean
-expression grammar, and the auxiliary-document lookup a description uses to
-read its joint limits out of a YAML sidecar. That lookup is the one thing an
+`<xacro:property>`, `<xacro:macro>`, `<xacro:include>`, an expression grammar
+over numbers, booleans, strings and lists, list comprehensions included, and the
+auxiliary-document lookup a description uses to read its joint limits out of a
+YAML sidecar. That lookup is the one thing an
 expression touches outside itself, and the reading is done by C++, which
 resolves and contains the path before the evaluator sees a byte of it.
 
@@ -136,14 +139,14 @@ description from
 and `ur.urdf.xacro` from `ur_description` at `4.3.1`, resolved for the UR3e,
 loads with 13 links, 12 joints and no diagnostics.
 
-What it does not handle is Python the closed grammar does not contain: a named
-conversion, a string method other than the named split, a method call on a
-loaded mapping, string repetition or ordering, or a unit tag written over
-anything but a numeric literal. A description reaching for one of those is
-refused with `unsupported_expression` naming the file, line and column -- a
-`${float(x)}` conversion, for one, where the arithmetic form of the same
-expression evaluates. A construct the grammar cannot parse at all, a
-comprehension or an f-string among them, is refused with `expression_error`
+What it does not handle is Python the closed grammar does not contain: a numeric
+conversion such as `int` or `float`, a string method such as `upper`, `strip`,
+`join` or `format`, `get` or `items` on a loaded mapping, a slice of a string, a
+set or mapping comprehension, a generator expression, a lambda or a tuple. A
+description reaching for one of those is refused with `unsupported_expression`
+naming the file, line and column -- a `${float(x)}` conversion, for one, where
+the arithmetic form of the same expression evaluates. A construct the grammar
+cannot parse at all, such as an f-string, is refused with `expression_error`
 instead, so a caller branching on the code sees both.
 
 ### The restricted Python backend

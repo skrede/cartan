@@ -73,6 +73,7 @@ inline urdf_failure failure_from_code(meios::diagnostic_code code)
     case meios::diagnostic_code::expression_error:
     case meios::diagnostic_code::unsupported_expression:
     case meios::diagnostic_code::unresolved_include:
+    case meios::diagnostic_code::unmatched_include_glob:
     case meios::diagnostic_code::xacro_parse_error:
     case meios::diagnostic_code::xacro_structural_error:
     case meios::diagnostic_code::expansion_budget_exceeded:
