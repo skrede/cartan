@@ -99,19 +99,22 @@ bool within_limits(
 /// wrapped; both are gated out here. The pitch test uses |omega . v| directly:
 /// with |omega| = 1 for a normalized revolute axis, omega . v == h, and a pure
 /// revolute (v = -omega x point) gives omega . v = 0 identically while a helical
-/// axis carries omega . v = h. The threshold scales with |v| so the rounding of
-/// the cross product on a large-reach chain is absorbed without admitting a
-/// physically meaningful (millimeter-scale) pitch as "zero".
+/// axis carries omega . v = h. The rounding of that cross product grows with the
+/// distance of the point, and |v| misses the part of it along the axis, so a
+/// caller holding the chain passes its home end-effector distance as length. A
+/// lead of up to 2*pi*64*epsilon*scale per turn cannot be told from rounding and
+/// still passes: about 0.05 mm in float on a chain of unit size in meters.
 template <typename Scalar>
-inline bool is_zero_pitch_revolute(const screw_axis<Scalar>& s) noexcept
+inline bool is_zero_pitch_revolute(
+    const screw_axis<Scalar>& s, Scalar length = Scalar(1)) noexcept
 {
     if (!s.is_revolute())
     {
         return false;
     }
     const Scalar wv = std::abs(s.omega().dot(s.v()));
-    const Scalar scale = std::max(Scalar(1), s.v().norm());
-    return wv <= sqrt_epsilon_v<Scalar> * scale;
+    const Scalar scale = std::max({Scalar(1), s.v().norm(), length});
+    return wv <= Scalar(64) * epsilon_v<Scalar> * scale;
 }
 
 /// Return the 2*pi-equivalent of theta that lands in the limit arc [lo, hi], or
@@ -186,10 +189,11 @@ void canonicalize_into_limits(
     typename Chain::scalar_type tol)
 {
     const auto& limits = chain.limits();
+    const typename Chain::scalar_type length = chain.home().translation().norm();
     int n = chain.num_joints();
     for (int i = 0; i < n; ++i)
     {
-        if (!is_zero_pitch_revolute(chain.axis(i)))
+        if (!is_zero_pitch_revolute(chain.axis(i), length))
         {
             continue;
         }

@@ -37,7 +37,7 @@ bool wraps(const Chain& chain, int joint)
 {
     const auto& limit = chain.limits()[static_cast<std::size_t>(joint)];
     return std::isinf(limit.position_min()) && std::isinf(limit.position_max())
-        && is_zero_pitch_revolute(chain.axis(joint));
+        && is_zero_pitch_revolute(chain.axis(joint), chain.home().translation().norm());
 }
 
 /// The configuration of the same pose whose wrapping joints are all within half

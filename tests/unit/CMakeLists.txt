@@ -133,6 +133,10 @@ cartan_add_test(abb_irb120_reconciliation_test abb_irb120_reconciliation_test.cp
 cartan_add_test(solver_unit_count_test solver_unit_count_test.cpp)
 cartan_add_test(unbounded_joint_feasibility_test unbounded_joint_feasibility_test.cpp)
 cartan_add_test(joint_distance_test joint_distance_test.cpp)
+cartan_add_test(helical_wrap_test helical_wrap_test.cpp)
+cartan_add_test(zero_pitch_revolute_test zero_pitch_revolute_test.cpp)
+# Makes chain_factories.h declare its extended factories; the test reads no URDF.
+target_compile_definitions(zero_pitch_revolute_test PRIVATE CARTAN_URDF_EXTENDED_TESTS)
 
 if(CARTAN_BUILD_INSTANTIATION_TESTS)
     cartan_add_test(static_chain_instantiation_test static_chain_instantiation_test.cpp)

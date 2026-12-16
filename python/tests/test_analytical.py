@@ -299,6 +299,43 @@ def test_unwrapped_tight_range_tags_violations_without_dropping() -> None:
                for tag in unwrapped.tags)
 
 
+def _tilted_millimeter_chain(
+    chain: cartan.KinematicChain, tilt: cartan.SO3, lo: float, hi: float,
+) -> cartan.KinematicChain:
+    """The chain in millimeters on a tilted base, each axis given by a point
+    half a meter along it, where the cross product leaves a rounding error that
+    the distance of the axis from the origin does not show."""
+    rotation = tilt.matrix()
+    axes = []
+    for axis in chain.axes():
+        omega = axis.omega()
+        point = 1000.0 * np.cross(omega, axis.v()) + 500.0 * omega
+        axes.append(cartan.ScrewAxis.revolute(
+            rotation @ omega, rotation @ point))
+    home = chain.home()
+    placed = _se3_from_rotation_translation(
+        tilt * home.rotation, 1000.0 * rotation @ home.translation)
+    return cartan.KinematicChain(
+        placed, axes, [cartan.JointLimits(lo, hi)] * len(axes))
+
+
+def test_unwrapped_3r_turns_every_joint_of_a_tilted_millimeter_chain() -> None:
+    q_known = np.array([0.3, 0.5, -0.2], dtype=np.float64) + 2.0 * np.pi
+    rng = np.random.default_rng(seed=7)
+    for _ in range(50):
+        chain = _tilted_millimeter_chain(
+            _make_3r_zyz_chain(-np.pi, np.pi),
+            cartan.SO3.exp(rng.uniform(-np.pi, np.pi, size=3)),
+            np.pi, 3.0 * np.pi)
+        target = cartan.forward_kinematics(chain, q_known)
+
+        unwrapped = cartan.analytical.solve_unwrapped_3r(chain, target)
+
+        assert unwrapped.status == cartan.AnalyticalStatus.ok
+        assert all(tag == cartan.RangeStatus.in_range
+                   for tag in unwrapped.tags)
+
+
 def test_unwrapped_planar_2r_and_pieper_preserve_counts(
     planar_2r_chain: cartan.KinematicChain,
     irb120_chain: cartan.KinematicChain,

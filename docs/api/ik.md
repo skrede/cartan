@@ -514,7 +514,12 @@ displacement from the seed, with two rules.
   -3.1 rad are 0.083 rad apart. A joint with a finite bound on either side does
   not wrap, even where its range spans several turns, because a full turn there is
   a motion the joint has to make; neither does a helical joint, whose pose changes
-  with every turn.
+  with every turn. A pitch is told apart from zero down to rounding. On a chain of
+  unit size, in meters, that is about 0.05 mm of lead per turn in `float` and far
+  below a nanometer in `double`, and it grows with the distance of the chain from
+  the origin of its base frame. An axis passed as a six-vector must therefore carry
+  the full precision of its scalar: with rounded digits its angular and linear parts
+  are not quite perpendicular, and the joint counts as helical and does not wrap.
 - On a chain mixing revolute and prismatic joints, each prismatic displacement is
   divided by `solver_options::characteristic_length`. On a chain with only one
   of the two, nothing is scaled.
