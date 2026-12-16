@@ -47,9 +47,12 @@ target_link_libraries(concept_strictness_test PRIVATE cartan::cartan)
 add_test(NAME concept_strictness_test COMMAND concept_strictness_test)
 
 # Without the concept the near-miss fails to build as well, so the test checks
-# what the diagnostic says. It drives the build tool, hence RUN_SERIAL.
+# what the diagnostic says. It drives the build tool, hence RUN_SERIAL. A linter
+# cannot parse a unit that is ill-formed on purpose, so it stays out of the
+# compile database.
 add_executable(concept_near_miss EXCLUDE_FROM_ALL concept_near_miss.cpp)
 target_link_libraries(concept_near_miss PRIVATE cartan::cartan)
+set_target_properties(concept_near_miss PROPERTIES EXPORT_COMPILE_COMMANDS OFF)
 add_test(NAME concept_rejection_names_the_constraint
     COMMAND ${CMAKE_COMMAND} -DBUILD_DIR=${CMAKE_BINARY_DIR} -DTARGET=concept_near_miss
             -DCONFIG=$<CONFIG> -P ${CMAKE_CURRENT_SOURCE_DIR}/expect_concept_rejection.cmake)
