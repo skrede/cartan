@@ -28,6 +28,10 @@ namespace fx = cartan::fixtures;
 
 const ld tolerance = ld(1e-12);
 
+// lm does not reach 1e-10 where long double has double's representation (MSVC, arm64 macOS).
+const ld solve_tolerance = std::numeric_limits<ld>::digits > std::numeric_limits<double>::digits
+    ? ld(1e-10) : ld(1e-8);
+
 Eigen::Vector<ld, 6> known_q()
 {
     Eigen::Vector<ld, 6> q;
@@ -159,13 +163,13 @@ TEST_CASE("an lm solve through the runner reaches a reachable pose at long doubl
     const auto chain = cartan::fixtures::make_ur3e_chain<ld>();
     const auto target = fk_of(chain, known_q());
     const Eigen::Vector<ld, 6> seed = known_q() + Eigen::Vector<ld, 6>::Constant(ld(0.2));
-    const cartan::convergence_criteria<ld> criteria{.position_tol = ld(1e-10),
-        .orientation_tol = ld(1e-10), .max_iterations_per_attempt = 100,
+    const cartan::convergence_criteria<ld> criteria{.position_tol = solve_tolerance,
+        .orientation_tol = solve_tolerance, .max_iterations_per_attempt = 100,
         .max_total_work_units = 400};
 
     cartan::basic_ik_runner<cartan::lm<cartan::kinematic_chain<ld, 6>>> runner;
     runner.setup(chain, target, seed, criteria);
     const auto result = runner.solve();
     REQUIRE(result.has_value());
-    CHECK(pose_distance(fk_of(chain, result->solution.position), target) < ld(1e-9));
+    CHECK(pose_distance(fk_of(chain, result->solution.position), target) < ld(10) * solve_tolerance);
 }
