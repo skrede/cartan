@@ -15,6 +15,7 @@
 #include "cartan/serial/ik/ik_status.h"
 #include "cartan/serial/ik/policy/error_weight.h"
 #include "cartan/serial/ik/concepts/solve_concept.h"
+#include "cartan/serial/ik/detail/restart_sequence.h"
 #include "cartan/serial/ik/detail/setup_validation.h"
 #include "cartan/serial/ik/detail/limit_enforcement.h"
 #include "cartan/serial/ik/solver/detail/halton_seed_generator.h"
@@ -25,8 +26,10 @@
 #include "cartan/serial/chain/chain_concept.h"
 
 #include <limits>
+#include <cstdint>
 #include <concepts>
 #include <optional>
+#include <algorithm>
 #include <functional>
 #include <type_traits>
 
@@ -211,7 +214,7 @@ public:
         }
 
         reseed_inner(chain,
-            halton_seed_generator<Chain>{m_chain->get(), m_seed_reference}(m_restart_count));
+            halton_seed_generator<Chain>{m_chain->get(), m_seed_reference}(next_own_index()));
         apply_warm_start_lambda();
 
         ++m_restart_count;
@@ -282,6 +285,13 @@ public:
 
     int iterations() const { return m_total_iterations; }
     int restarts() const { return m_restart_count; }
+    std::uint32_t next_restart_index() const { return detail::next_restart_index(m_inner, std::max(m_inner_index, next_own_index())); }
+
+    void set_restart_offset(std::uint32_t offset)
+    {
+        m_restart_offset = offset;
+        detail::set_restart_offset(m_inner, offset);
+    }
 
     void abort()
     {
@@ -320,6 +330,7 @@ private:
     void reset_search(int joint_count)
     {
         m_restart_count = 0;
+        m_inner_index = 0;
         m_total_iterations = 0;
         m_best_lambda = scalar_type(0);
         m_best_error = std::numeric_limits<scalar_type>::max();
@@ -331,6 +342,8 @@ private:
         m_best_q = detail::poison_joint_position<scalar_type, joints>(joint_count);
         m_setup_joints = joint_count;
     }
+
+    std::uint32_t next_own_index() const { return m_restart_offset + static_cast<std::uint32_t>(m_restart_count); }
 
     void track_best_lambda(ik_status attempt_status)
     {
@@ -377,6 +390,7 @@ private:
 
     void reseed_inner(const Chain& chain, const position_type& q0)
     {
+        m_inner_index = detail::next_restart_index(m_inner, m_inner_index);
         if constexpr (detail::weighted_setup_policy<InnerPolicy, Chain>)
         {
             m_inner.setup(chain, m_target, q0, m_criteria, m_weight);
@@ -408,6 +422,8 @@ private:
     int m_restart_count{};
     int m_setup_joints{-1};
     int m_total_iterations{};
+    std::uint32_t m_inner_index{};
+    std::uint32_t m_restart_offset{};
     scalar_type m_best_lambda{};
     scalar_type m_best_error{std::numeric_limits<scalar_type>::max()};
     position_type m_best_q;

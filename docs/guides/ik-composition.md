@@ -76,9 +76,10 @@ This is the recommended general-purpose composition: a single stepper stalls on
 hard targets, while a restart-wrapped `lm` recovers by re-seeding and solves the
 most targets in the fewest work units of the native compositions. Wrap only
 policies that do not restart themselves; `projected_lm` already re-seeds
-internally, so `restart_wrapper<projected_lm>` behaves exactly like bare
-`projected_lm`. The `speed_ik_runner<Chain>` and `robust_ik_runner<Chain>`
-presets below wrap `projected_lm` and `builtin_lbfgsb` respectively.
+internally, so `restart_wrapper<projected_lm>` runs the same restarts again from
+each of its own seeds, which spends more units without trying new seeds. The
+`speed_ik_runner<Chain>` and `robust_ik_runner<Chain>` presets below wrap
+`projected_lm` and `builtin_lbfgsb` respectively.
 
 When you drive a restart-wrapped policy, give it room to restart: prefer the
 four-argument `convergence_criteria{position_tol, orientation_tol,

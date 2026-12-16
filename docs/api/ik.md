@@ -194,6 +194,10 @@ When a solve with a single policy ends depends on the objective:
   refused setup ends the solve at once, because no other seed would change it, and
   so does a start that bills no work.
 
+Every start has seeds of its own, also where the policy restarts itself: `projected_lm`
+and `restart_wrapper` continue the sequence behind the seeds the earlier starts used, so
+a larger budget buys new attempts. `setup()` begins the sequence anew.
+
 ### Query methods
 
 <!-- cartan:unbuilt kind=declaration -->
@@ -964,7 +968,7 @@ Projected Levenberg-Marquardt with active-set box projection and an
 optional dogleg trust-region step. Enforces joint limits within the
 optimization step (not post-hoc clamping). Carries a built-in
 self-restart on stall via Halton re-seed, so an outer `restart_wrapper`
-adds nothing to it.
+adds no new seeds to it.
 
 A seed already on target but reachable only outside the joint limits is one
 failed attempt: the first `step()` bills one unit for it and the solver restarts,
@@ -1083,9 +1087,28 @@ limits the wrapper therefore reports a feasible attempt's own failure, such as
 `stalled`, with its residual, and not `joint_limit_hit`, unless no attempt ended
 inside the limits.
 
+A policy that restarts itself can offer two optional members, as `restart_wrapper` and
+`projected_lm` do:
+
+<!-- cartan:unbuilt kind=declaration -->
+```cpp
+void set_restart_offset(std::uint32_t offset);
+std::uint32_t next_restart_index() const;
+```
+
+`set_restart_offset()` names the index in the seed sequence at which the policy's own
+restarts begin; it is 0 until set and outlasts `setup()`. `next_restart_index()` is the
+first index those restarts have not used since the latest `setup()`. `basic_ik_runner`
+uses both to give every start seeds of its own, and sets the offset back to 0 in its own
+`setup()`. The wrapper passes its offset on to an inner policy that has the members. A
+policy without both of them is still a `solve_policy` and needs no change. If it restarts
+itself, it begins its own sequence again in every start.
+
 Wrap a policy that does not restart itself (`lm`, `dls`, `newton_raphson`,
-`lbfgsb`); `projected_lm` already restarts internally, so wrapping it changes
-nothing. The recommended general-purpose composition is
+`lbfgsb`). `projected_lm` already restarts internally, and the wrapper draws its seeds
+from the same part of the sequence. At the default options, wrapping it therefore runs
+those restarts again from each of the wrapper's seeds: it adds units without adding new
+seeds. The recommended general-purpose composition is
 `restart_wrapper<Chain, lm<Chain>>`, which solves the most targets in the
 fewest work units of the native compositions on the fixture robots.
 

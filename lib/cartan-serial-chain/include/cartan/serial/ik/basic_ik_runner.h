@@ -19,6 +19,7 @@
 #include "cartan/serial/ik/policy/error_weight.h"
 #include "cartan/serial/ik/concepts/solve_concept.h"
 #include "cartan/serial/ik/detail/attempt_outcome.h"
+#include "cartan/serial/ik/detail/restart_sequence.h"
 #include "cartan/serial/ik/detail/setup_validation.h"
 #include "cartan/serial/ik/detail/selection_metrics.h"
 #include "cartan/serial/ik/detail/candidate_selection.h"
@@ -32,6 +33,7 @@
 #include <cmath>
 #include <tuple>
 #include <limits>
+#include <cstdint>
 #include <optional>
 #include "cartan/expected.h"
 #include <concepts>
@@ -247,7 +249,7 @@ private:
         m_weight = weight;
         m_objective = options.objective;
         m_length = options.characteristic_length;
-        m_restart_index = static_cast<int>(options.halton_seed);
+        m_restart_index = options.halton_seed;
         reset_state(chain);
 
         if (auto refused = refuse_setup(chain, target, q0, criteria); refused)
@@ -511,9 +513,10 @@ private:
         return s != ik_status::running && s != ik_status::converged;
     }
 
-    void setup_policies(unsigned int halton_seed_offset)
+    void setup_policies(std::uint32_t halton_seed_offset)
     {
         m_policies_configured = true;
+        std::apply([](Policies&... policies) { (cartan::detail::set_restart_offset(policies, 0), ...); }, m_policies);
         setup_policy<0>(m_reference_q);
         if constexpr (sizeof...(Policies) > 1)
         {
@@ -522,9 +525,9 @@ private:
     }
 
     template <std::size_t... Is>
-    void setup_remaining_policies(unsigned int halton_seed_offset, std::index_sequence<Is...>)
+    void setup_remaining_policies(std::uint32_t halton_seed_offset, std::index_sequence<Is...>)
     {
-        (setup_policy<Is + 1>(halton_seed_at(static_cast<int>(Is + halton_seed_offset))), ...);
+        (setup_policy<Is + 1>(halton_seed_at(static_cast<std::uint32_t>(Is) + halton_seed_offset)), ...);
     }
 
     /// Every start goes through here. The plain branch can only drop the unit
@@ -543,7 +546,7 @@ private:
         }
     }
 
-    position_type halton_seed_at(int index) const
+    position_type halton_seed_at(std::uint32_t index) const
     {
         return halton_seed_generator<chain_type>{m_chain->get(), m_reference_q}(index);
     }
@@ -563,11 +566,16 @@ private:
 
     /// The seed is fresh because a policy set up again at the configuration it
     /// returned converges there at once, and would spend the rest of the budget
-    /// one unit at a time on the same candidate.
+    /// one unit at a time on the same candidate. The policy's own restarts draw from
+    /// the same sequence, so a start begins past what they used and they continue after it.
     void start_again()
         requires (sizeof...(Policies) == 1)
     {
-        setup_policy<0>(halton_seed_at(m_restart_index++));
+        auto& policy = std::get<0>(m_policies);
+        const auto index = cartan::detail::next_restart_index(policy, m_restart_index);
+        m_restart_index = index + 1;
+        cartan::detail::set_restart_offset(policy, m_restart_index);
+        setup_policy<0>(halton_seed_at(index));
         m_parked[0] = false;
     }
 
@@ -625,7 +633,7 @@ private:
     ik_status m_status{ik_status::not_initialized};
     scalar_type m_length{1};
     int m_total_iterations{};
-    int m_restart_index{};
+    std::uint32_t m_restart_index{};
     bool m_policies_configured{false};
 
     std::array<bool, sizeof...(Policies)> m_parked{};

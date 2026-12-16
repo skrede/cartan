@@ -21,6 +21,7 @@
 #include <cmath>
 #include <numbers>
 #include <utility>
+#include <concepts>
 
 namespace cartan
 {
@@ -113,14 +114,15 @@ public:
     /// Generate seed configuration for the given restart index (0-based).
     ///
     /// Maps Halton [0,1]^N to joint limits via linear scaling.
-    position_type operator()(int index) const
+    template <std::integral Index>
+    position_type operator()(Index index) const
     {
         int n = m_chain.num_joints();
         position_type q;
         if constexpr (N == dynamic)
             q.resize(n);
 
-        int halton_index = index + skip_count + 1; // +1 because halton_element(0) = 0
+        int halton_index = static_cast<int>(index) + skip_count + 1; // +1 because halton_element(0) = 0
 
         for (int j = 0; j < n; ++j)
         {

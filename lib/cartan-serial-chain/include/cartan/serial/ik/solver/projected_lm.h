@@ -48,6 +48,7 @@
 #include <cmath>
 #include <tuple>
 #include <limits>
+#include <cstdint>
 #include <utility>
 #include <concepts>
 #include <optional>
@@ -173,6 +174,9 @@ public:
     scalar_type lambda() const { return m_lambda; }
     void set_lambda(scalar_type l) { m_lambda = l; }
     ik_status status() const { return m_status; }
+    // The index of the first seed this policy's own restarts draw; setup() keeps it.
+    void set_restart_offset(std::uint32_t offset) { m_restart_offset = offset; }
+    std::uint32_t next_restart_index() const { return m_restart_offset + static_cast<std::uint32_t>(m_restart_count); }
 
 private:
     void reset_restarts(const position_type& q0)
@@ -221,7 +225,7 @@ private:
             m_error_norm = m_best_error;
             return false;
         }
-        auto q_new = halton_seed_generator<Chain>{chain, m_seed_reference}(m_restart_count);
+        auto q_new = halton_seed_generator<Chain>{chain, m_seed_reference}(next_restart_index());
         ++m_restart_count;
         initialize_attempt(chain, m_target, q_new, m_criteria, m_weight);
         return true;
@@ -621,6 +625,7 @@ private:
     int m_total_iterations{};
     int m_restart_count{};
     int m_setup_joints{-1};
+    std::uint32_t m_restart_offset{};
     ik_status m_status{ik_status::not_initialized};
     ik_status m_best_status{ik_status::not_initialized};
     bool m_best_feasible{false};
