@@ -41,9 +41,10 @@ exceptions.
 
 ## Single Policy
 
-The simplest case: one solve policy, direct solve. A single-policy runner
-produces identical code to a hand-written non-variadic solver -- zero racing
-overhead.
+The simplest case: one solve policy. Under the default objective, `speed`, the
+policy's first terminal status is the answer. Under any other objective the
+runner starts the policy again from fresh seeds until the budget is spent and
+returns the best candidate.
 
 <!-- cartan:snippet name=single-policy -->
 ```cpp
@@ -104,13 +105,14 @@ cartan::basic_ik_runner solver{
 
 The first policy receives the user's `q0`; the remaining policies receive
 deterministic Halton seeds within the joint limits. A joint with a non-finite
-bound is seeded from a finite window. For an angular joint the window is two
+bound, or with finite bounds so far apart that their difference overflows, is
+seeded from a finite window. For an angular joint the window is two
 full turns. For a prismatic joint it is four times the chain's length scale: the
 largest distance from the home end-effector to the axis of an angular joint,
 plus the travel of the bounded prismatic joints, or one chain unit when the
 geometry offers no length. The window is anchored to whichever side is finite,
-or centered on `q0` when neither is, so its seeds satisfy the chain's declared
-limits too. For the `speed` objective
+or centered on `q0` when neither is or the difference overflows, so its seeds
+satisfy the chain's declared limits too. For the `speed` objective
 (the default), the first policy to converge wins and the runner stops the rest.
 For the other objectives (`min_error_norm`, `min_joint_distance`,
 `max_manipulability`, `max_isotropy`), all policies run to completion and the

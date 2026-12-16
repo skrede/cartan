@@ -99,8 +99,10 @@ template <typename... Policies>
 class basic_ik_runner;
 ```
 
-Variadic policy-based IK runner. With a single policy, behaves identically
-to a non-variadic solver with zero overhead. With two or more policies,
+Variadic policy-based IK runner. With a single policy, the policy's first
+terminal status is the answer under `speed`; under any other objective the
+runner starts the policy again until the budget is spent and returns the best
+candidate, as described under [`solve`](#solve). With two or more policies,
 provides cooperative round-robin racing: each `step()` ticks all active
 policies once; converged policies are parked and the runner selects the
 best result based on the configured objective.
@@ -192,7 +194,9 @@ When a solve with a single policy ends depends on the objective:
   each convergence, and after each start that ended `stalled`, `diverged`,
   `iteration_limit` or `joint_limit_hit`, until the budget is spent. An abort or a
   refused setup ends the solve at once, because no other seed would change it, and
-  so does a start that bills no work.
+  so does a start that bills no work. When a later start is refused after an earlier
+  one has converged, the solve returns the best candidate; without a candidate it
+  reports the refusal.
 
 Every start has seeds of its own, also where the policy restarts itself: `projected_lm`
 and `restart_wrapper` continue the sequence behind the seeds the earlier starts used, so
@@ -639,6 +643,9 @@ Controls multi-policy racing behavior: the racing objective, the Halton seed
 offset for reproducible secondary-policy seeding, and the characteristic length
 the selection objectives normalize by. The total work budget lives on
 `convergence_criteria::max_total_work_units` and bounds the racing loop as well.
+
+`halton_seed` is taken modulo 2^30, so two values that differ by a multiple of that
+give the same seeds.
 
 `characteristic_length` is in the chain's linear unit and applies to the
 selection objectives alone; it is not a library-wide scale. It divides the

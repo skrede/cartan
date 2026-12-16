@@ -17,8 +17,10 @@
 #include "cartan/expected.h"
 
 #include <cmath>
+#include <limits>
 #include <numbers>
 #include <optional>
+#include <algorithm>
 
 namespace cartan
 {
@@ -163,14 +165,21 @@ struct anchored_bounds
 ///
 /// Anchoring to the finite side is load-bearing: +/-width/2 about the origin
 /// substitutes the empty interval [10, width/2] for a joint feasible from 10
-/// radians upward, and every seed drawn from it lands outside the bounds.
+/// radians upward, and every seed drawn from it lands outside the bounds. A
+/// finite pair whose difference overflows is centered too, within its bounds.
 template <typename Scalar>
 constexpr anchored_bounds<Scalar> anchor_bounds(
     Scalar lo, Scalar hi, Scalar width, Scalar reference) noexcept
 {
-    if (std::isfinite(lo) && std::isfinite(hi))
+    if (std::isfinite(hi - lo))
     {
         return {lo, hi};
+    }
+    if (std::isfinite(lo) && std::isfinite(hi))
+    {
+        const Scalar half = std::min(width, std::numeric_limits<Scalar>::max() / Scalar(2)) / Scalar(2);
+        const Scalar center = std::clamp(reference, lo, hi);
+        return {std::max(lo, center - half), std::min(hi, center + half)};
     }
     if (std::isfinite(lo))
     {

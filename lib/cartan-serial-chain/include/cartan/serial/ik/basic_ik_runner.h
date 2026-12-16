@@ -3,14 +3,6 @@
 
 /// Variadic policy-based IK solver with cooperative interleaved racing.
 ///
-/// basic_ik_runner<Policies...> provides direct solve for a single policy and
-/// cooperative round-robin racing for two or more policies. The single-policy
-/// path produces identical code to a non-variadic solver (zero overhead).
-/// The multi-policy path absorbs the round-robin tick logic formerly in
-/// racing_scheduler: each step() performs one round-robin across all active
-/// policies, parking converged ones and selecting the best result based on
-/// the configured objective.
-///
 /// Reference: Lynch & Park, Modern Robotics, Sec. 6.2, pp. 224-230.
 
 #include "cartan/serial/ik/ik_result.h"
@@ -58,10 +50,11 @@ consteval bool all_policies_agree()
 
 /// Variadic policy-based IK solver with cooperative interleaved racing.
 ///
-/// When instantiated with a single policy, behaves identically to a
-/// non-variadic solver with zero overhead. With two or more policies,
-/// provides cooperative round-robin racing with parking and objective-based
-/// result selection.
+/// With a single policy, the policy's first terminal status is the answer under
+/// `speed`; under any other objective the runner starts the policy again until
+/// the budget is spent and returns the best candidate. With two or more policies,
+/// each step() ticks every policy that has not ended, and the objective selects
+/// among the candidates.
 ///
 /// Thread safety: Different solver instances may safely operate concurrently
 /// on the same const chain. A single solver instance must not be
@@ -249,18 +242,20 @@ private:
         m_weight = weight;
         m_objective = options.objective;
         m_length = options.characteristic_length;
-        m_restart_index = options.halton_seed;
-        reset_state(chain);
+        // Leaves later starts 2^30 indices before the generator's sequence repeats.
+        m_restart_index = options.halton_seed % (std::uint32_t{1} << 30);
 
-        if (auto refused = refuse_setup(chain, target, q0, criteria); refused)
+        if (const auto refused = refuse_setup(chain, target, q0, criteria); refused)
         {
+            reset_state(chain);
             latch_refusal(*refused);
             return;
         }
-
-        m_best_q = q0;
+        // q0 may refer to m_best_q through current_q(), so it is read before the reset.
         m_reference_q = q0;
-        setup_policies(options.halton_seed);
+        reset_state(chain);
+        m_best_q = m_reference_q;
+        setup_policies(m_restart_index);
         latch_policy_refusal();
     }
 
@@ -451,13 +446,17 @@ private:
     }
 
     /// A policy that refused its own setup is a caller error no other policy's
-    /// result can stand in for, so a race ends on it.
+    /// result can stand in for, so a race ends on it. A single policy that is
+    /// refused after it has converged was accepted before, so its candidate stands.
     template <std::size_t I>
     void close_attempt(ik_status status)
     {
         if (cartan::detail::is_setup_failure(status))
         {
-            latch_refusal(status);
+            if (sizeof...(Policies) > 1 || !m_selection.best())
+            {
+                latch_refusal(status);
+            }
             m_parked.fill(true);
         }
         else if (status == ik_status::converged)

@@ -143,7 +143,7 @@ TEST_CASE("projected_lm restarts from the elements of the sequence at its offset
 
 TEST_CASE("No start of a ranked solve over projected_lm repeats a seed of an earlier one", "[ik][runner][multistart][seed]")
 {
-    const auto halton_seed = GENERATE(42u, 5u);
+    const auto halton_seed = GENERATE(42u, 5u, 4294967290u);
     const auto log         = std::make_shared<seed_log>();
     CAPTURE(halton_seed);
     SECTION("alone")
@@ -163,7 +163,7 @@ TEST_CASE("No start of a ranked solve over projected_lm repeats a seed of an ear
 
 TEST_CASE("No start of a ranked solve over a wrapped lm repeats a seed", "[ik][runner][multistart][seed]")
 {
-    const auto halton_seed = GENERATE(42u, 5u);
+    const auto halton_seed = GENERATE(42u, 5u, 4294967290u);
     cartan::testing::seed_recorder<lm_t> recorder;
     cartan::basic_ik_runner runner{wrapped<cartan::testing::seed_recorder<lm_t>>(recorder)};
     set_up(runner, {1e-6, 1e-6, 1, 300}, cartan::ik_objective::min_error_norm, halton_seed);

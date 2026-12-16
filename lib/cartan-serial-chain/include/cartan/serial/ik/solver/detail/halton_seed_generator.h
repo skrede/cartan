@@ -19,6 +19,9 @@
 
 #include <array>
 #include <cmath>
+#include <limits>
+#include <cstddef>
+#include <cstdint>
 #include <numbers>
 #include <utility>
 #include <concepts>
@@ -103,6 +106,9 @@ public:
     /// Drop first 20 entries to reduce initial correlation between dimensions.
     static constexpr int skip_count = 20;
 
+    /// Indices are taken modulo this, so that the index plus the skip fits an int.
+    static constexpr std::uint32_t period = static_cast<std::uint32_t>(std::numeric_limits<int>::max() - skip_count);
+
     /// Construct from a chain (borrows reference; chain must outlive generator)
     /// and the configuration a joint unbounded on both sides is seeded around.
     halton_seed_generator(const Chain& chain, position_type reference)
@@ -122,7 +128,7 @@ public:
         if constexpr (N == dynamic)
             q.resize(n);
 
-        int halton_index = static_cast<int>(index) + skip_count + 1; // +1 because halton_element(0) = 0
+        int halton_index = static_cast<int>(static_cast<std::uint32_t>(index) % period) + skip_count + 1; // +1 because halton_element(0) = 0
 
         for (int j = 0; j < n; ++j)
         {

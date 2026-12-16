@@ -6,6 +6,7 @@
 #include <catch2/catch_template_test_macros.hpp>
 
 #include <limits>
+#include <algorithm>
 
 namespace
 {
@@ -216,4 +217,25 @@ TEMPLATE_TEST_CASE("the unvalidated type agrees with contains on sound bounds",
             }
         }
     }
+}
+
+TEMPLATE_TEST_CASE("anchor_bounds treats a finite pair whose range overflows as open on both sides",
+    "[joint_limits]", double, float)
+{
+    using S = TestType;
+    const S most = std::numeric_limits<S>::max();
+    for (S width : {S(1), S(12), most, inf_v<S>()})
+    {
+        const auto window = cartan::detail::anchor_bounds(-most, most, width, S(2));
+        const S half = std::min(width, most / S(2)) / S(2);
+        REQUIRE(window.lower == S(2) - half);
+        REQUIRE(window.upper == S(2) + half);
+    }
+
+    const auto below = cartan::detail::anchor_bounds(-most / S(2), most, most / S(8), -most);
+    REQUIRE(below.lower == -most / S(2));
+    REQUIRE(below.upper == -most / S(2) + most / S(16));
+
+    const auto finite = cartan::detail::anchor_bounds(S(-0.1), S(0.3), S(12), S(5));
+    REQUIRE((finite.lower == S(-0.1) && finite.upper == S(0.3)));
 }
