@@ -8,6 +8,8 @@
 #include "cartan/serial/chain/chain_concept.h"
 
 #include <cmath>
+#include <limits>
+#include <utility>
 #include <optional>
 
 namespace cartan::detail
@@ -49,12 +51,47 @@ bool beats(const retained_attempt<Scalar, N>& attempt, const retained_attempt<Sc
 template <chain Chain>
 using attempt_of = retained_attempt<typename Chain::scalar_type, Chain::joints>;
 
+/// The best attempt so far, or none. It is constructor-initialized beside a flag
+/// rather than held in an optional, whose unwritten payload GCC 14 reports as
+/// maybe-uninitialized where a policy is moved.
+template <chain Chain>
+class best_attempt
+{
+public:
+    best_attempt()
+        : m_held(false)
+        , m_attempt{ik_status::not_initialized,
+                    poison_joint_position<typename Chain::scalar_type, Chain::joints>(),
+                    std::numeric_limits<typename Chain::scalar_type>::quiet_NaN(),
+                    false}
+    {
+    }
+
+    explicit operator bool() const { return m_held; }
+
+    const attempt_of<Chain>& operator*() const { return m_attempt; }
+
+    const attempt_of<Chain>* operator->() const { return &m_attempt; }
+
+    void hold(attempt_of<Chain> attempt)
+    {
+        m_held = true;
+        m_attempt = std::move(attempt);
+    }
+
+    void reset() { m_held = false; }
+
+private:
+    bool m_held;
+    attempt_of<Chain> m_attempt;
+};
+
 /// The attempt as it would be kept, or nothing where `kept` stands. The limits are
 /// consulted only when the attempt would win from inside them.
 template <chain Chain>
 std::optional<attempt_of<Chain>> better_attempt(
     const Chain& chain,
-    const std::optional<attempt_of<Chain>>& kept,
+    const best_attempt<Chain>& kept,
     ik_status status,
     const typename joint_state<typename Chain::scalar_type, Chain::joints>::position_type& q,
     typename Chain::scalar_type error_norm)

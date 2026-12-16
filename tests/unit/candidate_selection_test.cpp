@@ -79,14 +79,14 @@ TEST_CASE("The best candidate is kept, the lower solver index on a tie, and one 
                                 row{objective::max_isotropy, {{std::nullopt, 0}, {0.1, 1}}, 1, 1},
                                 row{objective::max_isotropy, {{0.1, 1}, {std::nullopt, 0}}, 0, 1});
     const auto selection = after(tried.goal, tried.offers);
-    REQUIRE(selection.best().has_value());
-    CHECK(selection.best()->q(0) == tried.kept);
+    REQUIRE_FALSE(selection.empty());
+    CHECK(selection.best().q(0) == tried.kept);
     CHECK(selection.ranked() == tried.ranked);
 }
 
 TEST_CASE("A selection that was offered nothing holds nothing", "[ik][selection]")
 {
-    CHECK_FALSE(selection_t{}.best().has_value());
+    CHECK(selection_t{}.empty());
     CHECK(selection_t{}.ranked() == 0);
 }
 

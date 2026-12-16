@@ -233,7 +233,7 @@ private:
     {
         if (auto better = cartan::detail::better_attempt(chain, m_best, attempt_status, m_q, m_error_norm))
         {
-            m_best = std::move(better);
+            m_best.hold(std::move(*better));
         }
         m_running_leads = false;
     }
@@ -602,7 +602,7 @@ private:
     position_type m_q_max;
     position_type m_seed_reference;
     cartan::detail::entry_check<Chain> m_entry;
-    std::optional<cartan::detail::attempt_of<Chain>> m_best;
+    cartan::detail::best_attempt<Chain> m_best;
     vector6<scalar_type> m_V_b{vector6<scalar_type>::Zero()};
     convergence_criteria<scalar_type> m_criteria{};
     error_weight<scalar_type> m_weight{};

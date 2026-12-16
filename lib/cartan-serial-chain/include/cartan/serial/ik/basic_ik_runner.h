@@ -184,9 +184,9 @@ public:
         {
             return std::numeric_limits<scalar_type>::quiet_NaN();
         }
-        if (m_selection.best())
+        if (!m_selection.empty())
         {
-            return m_selection.best()->error_norm;
+            return m_selection.best().error_norm;
         }
         if (m_status != ik_status::running)
         {
@@ -344,7 +344,7 @@ private:
     /// with the finished ones as an attempt the budget cut short.
     void settle()
     {
-        if (!m_selection.best())
+        if (m_selection.empty())
         {
             record_running_attempts(std::index_sequence_for<Policies...>{});
         }
@@ -370,10 +370,10 @@ private:
     /// all report the reason, configuration and residual of one attempt.
     void latch_outcome()
     {
-        if (const auto& best = m_selection.best(); best)
+        if (!m_selection.empty())
         {
             m_status = ik_status::converged;
-            m_best_q = best->q;
+            m_best_q = m_selection.best().q;
             return;
         }
         m_status = m_best_failure->status;
@@ -453,7 +453,7 @@ private:
     {
         if (cartan::detail::is_setup_failure(status))
         {
-            if (sizeof...(Policies) > 1 || !m_selection.best())
+            if (sizeof...(Policies) > 1 || m_selection.empty())
             {
                 latch_refusal(status);
             }
@@ -492,7 +492,7 @@ private:
         }
         if constexpr (sizeof...(Policies) == 1)
         {
-            m_best_q = m_selection.best()->q;
+            m_best_q = m_selection.best().q;
         }
     }
 
@@ -580,18 +580,18 @@ private:
 
     cartan::expected<ik_result<scalar_type, joints>, ik_error<scalar_type, joints>> build_result() const
     {
-        const auto& best = m_selection.best();
-        if (!best || m_status != ik_status::converged)
+        if (m_selection.empty() || m_status != ik_status::converged)
         {
             return build_error();
         }
 
+        const auto& best = m_selection.best();
         ik_result<scalar_type, joints> result;
-        result.solution = joint_state<scalar_type, joints>::from_position(best->q);
+        result.solution = joint_state<scalar_type, joints>::from_position(best.q);
         result.iterations = m_total_iterations;
-        result.final_error_norm = best->error_norm;
-        result.solver_index = best->solver_index;
-        result.selection_metric = best->metric;
+        result.final_error_norm = best.error_norm;
+        result.solver_index = best.solver_index;
+        result.selection_metric = best.metric;
         result.selection_objective = m_objective;
         result.candidates_ranked = m_selection.ranked();
         return result;

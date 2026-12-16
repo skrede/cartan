@@ -351,7 +351,7 @@ private:
     {
         if (auto better = better_inner(attempt_status))
         {
-            m_best = std::move(better);
+            m_best.hold(std::move(*better));
         }
     }
 
@@ -413,7 +413,7 @@ private:
     scalar_type m_best_lambda{};
     scalar_type m_best_error{std::numeric_limits<scalar_type>::max()};
     position_type m_seed_reference;
-    std::optional<detail::attempt_of<Chain>> m_best;
+    detail::best_attempt<Chain> m_best;
     bool m_aborted{false};
 };
 

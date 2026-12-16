@@ -7,6 +7,7 @@
 
 #include "cartan/serial/chain/joint_state.h"
 
+#include <limits>
 #include <utility>
 #include <optional>
 
@@ -15,7 +16,9 @@ namespace cartan::detail
 
 /// Keeps the best converged candidate and counts the ones that were ranked.
 /// Metrics are compared exactly; of two equal ones the lower solver index wins,
-/// then the one offered first.
+/// then the one offered first. The candidate is constructor-initialized beside a
+/// flag rather than held in an optional, whose unwritten payload GCC 14 reports
+/// as maybe-uninitialized once a runner is inlined into its caller.
 template <typename Scalar, int N>
 class candidate_selection
 {
@@ -32,6 +35,8 @@ public:
 
     candidate_selection()
         : m_ranked(0)
+        , m_held(false)
+        , m_best{poison_joint_position<Scalar, N>(), std::numeric_limits<Scalar>::quiet_NaN(), std::nullopt, 0}
     {
     }
 
@@ -43,23 +48,28 @@ public:
         {
             ++m_ranked;
         }
-        if (!m_best || improves_on(objective, offered.metric, m_best->metric) || wins_tie(offered))
+        if (!m_held || improves_on(objective, offered.metric, m_best.metric) || wins_tie(offered))
         {
+            m_held = true;
             m_best = std::move(offered);
         }
     }
 
-    const std::optional<candidate>& best() const { return m_best; }
+    bool empty() const { return !m_held; }
+
+    /// Precondition: not empty().
+    const candidate& best() const { return m_best; }
 
     int ranked() const { return m_ranked; }
 
 private:
     int m_ranked;
-    std::optional<candidate> m_best;
+    bool m_held;
+    candidate m_best;
 
     bool wins_tie(const candidate& offered) const
     {
-        return offered.metric && offered.metric == m_best->metric && offered.solver_index < m_best->solver_index;
+        return offered.metric && offered.metric == m_best.metric && offered.solver_index < m_best.solver_index;
     }
 };
 
