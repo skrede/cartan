@@ -4,6 +4,7 @@
 
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/catch_template_test_macros.hpp>
+#include <catch2/generators/catch_generators.hpp>
 
 #include <limits>
 #include <algorithm>
@@ -223,7 +224,8 @@ TEMPLATE_TEST_CASE("anchor_bounds treats a finite pair whose range overflows as 
     "[joint_limits]", double, float)
 {
     using S = TestType;
-    const S most = std::numeric_limits<S>::max();
+    // Generated, since MSVC folds a constant range and reports its overflow as C4756.
+    const S most = GENERATE(std::numeric_limits<S>::max());
     for (S width : {S(1), S(12), most, inf_v<S>()})
     {
         const auto window = cartan::detail::anchor_bounds(-most, most, width, S(2));
