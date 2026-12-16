@@ -63,6 +63,7 @@ if (CARTAN_RUN_BITWISE_GOLDEN)
     target_compile_definitions(projected_lm_bit_identity_test PRIVATE CARTAN_RUN_BITWISE_GOLDEN)
     target_compile_definitions(lm_bit_identity_test PRIVATE CARTAN_RUN_BITWISE_GOLDEN)
 endif ()
+cartan_add_test(projected_lm_weight_test projected_lm_weight_test.cpp)
 cartan_add_test(projected_lm_retention_test projected_lm_retention_test.cpp)
 cartan_add_test(projected_lm_alloc_free_test projected_lm_alloc_free_test.cpp)
 # The global operator new/delete counter and Eigen's process-global no-malloc

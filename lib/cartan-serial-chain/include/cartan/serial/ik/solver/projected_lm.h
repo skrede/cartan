@@ -471,7 +471,7 @@ private:
         }
 
         scalar_type rho{0};
-        if (std::abs(predicted_reduction) > std::numeric_limits<scalar_type>::epsilon())
+        if (predicted_reduction > scalar_type(0))
         {
             rho = actual_reduction / predicted_reduction;
         }

@@ -1009,6 +1009,11 @@ limits.
 An attempt whose step cannot be computed, for instance because an `error_weight`
 overflows when squared, ends as `diverged` at the configuration it had reached.
 
+A trial step is judged by its gain ratio whenever the predicted reduction is
+positive, however small. An `error_weight` that scales all six components by the same
+factor between 0.001 and 10 therefore leaves the solver converging about as often as
+the unit weight does, in `float` and `double` alike.
+
 `setup()` validates `initial_lambda_factor`, `stall_threshold`,
 `divergence_factor` and `trust_region_radius`, the last even when the dogleg step
 is off.
