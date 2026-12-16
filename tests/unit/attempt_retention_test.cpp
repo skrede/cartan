@@ -130,12 +130,12 @@ TEMPLATE_TEST_CASE("A policy drops an attempt whose pose overflowed", "[ik][rete
 
 TEMPLATE_TEST_CASE("A weight whose square overflows fails the solve where it stands", "[ik][projected_lm][weight]", double, float)
 {
-    using chain_t    = cartan::kinematic_chain<TestType, 6>;
-    using position_t = Eigen::Vector<TestType, 6>;
+    using chain_t  = cartan::kinematic_chain<TestType, 6>;
+    using vector_t = Eigen::Vector<TestType, 6>;
     const bool use_dogleg = GENERATE(false, true);
     const auto chain      = cartan::fixtures::make_ur3e_chain<TestType>();
-    const auto target     = cartan::testing::fk_at(chain, position_t(position_t::Constant(TestType(0.2)))).end_effector;
-    const position_t seed = position_t::Constant(TestType(0.4));
+    const auto target     = cartan::testing::fk_at(chain, vector_t(vector_t::Constant(TestType(0.2)))).end_effector;
+    const vector_t seed   = vector_t::Constant(TestType(0.4));
     cartan::error_weight<TestType> weight;
     weight.weights.setConstant(std::same_as<TestType, double> ? TestType(1e155) : TestType(1e20));
     const cartan::projected_lm<chain_t> policy({.use_dogleg = use_dogleg});
