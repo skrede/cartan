@@ -194,10 +194,8 @@ TEMPLATE_TEST_CASE("the unvalidated type admits bounds the factory refuses",
     REQUIRE_FALSE(cartan::joint_limits<S>::make(inf_v<S>(), inf_v<S>()).has_value());
 }
 
-/// Pins the replica's comparison to the shipped one, so it cannot drift into
-/// describing a containment rule the library no longer applies. Constructibility
-/// is the half that cannot be pinned: the spelling the replica reproduces no
-/// longer exists, which is the whole point of the change.
+/// Pins the replica's comparison to the library's, so that the two cannot drift
+/// apart. That the replica can be constructed unvalidated is not pinned.
 TEMPLATE_TEST_CASE("the unvalidated type agrees with contains on sound bounds",
     "[joint_limits][boundary]", double, float)
 {
