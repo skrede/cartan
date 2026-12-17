@@ -1,7 +1,7 @@
 set(CARTAN_MEIOS_PACKAGE meios)
 set(CARTAN_MEIOS_TARGET meios::urdf)
 set(CARTAN_MEIOS_REPOSITORY https://github.com/skrede/meios.git)
-set(CARTAN_MEIOS_REVISION 29088844a34273ef4d388672638e8a8c34f78dae)
+set(CARTAN_MEIOS_REVISION 61a790ee453618d258096f8da5a2958bc15e4b20)
 
 set(CARTAN_MEIOS_SOURCE_DIR "" CACHE PATH "Path to local meios source checkout")
 
@@ -33,7 +33,7 @@ macro(cartan_acquire_meios)
             set(CARTAN_MEIOS_PROVIDER found)
         else ()
             # The clone is deliberately not shallow: a shallow fetch retrieves
-            # only branch and tag tips, and the pin below is neither.
+            # only branch and tag tips, and either can move off the pin below.
             FetchContent_Declare(meios
                 GIT_REPOSITORY ${CARTAN_MEIOS_REPOSITORY}
                 GIT_TAG ${CARTAN_MEIOS_REVISION}
