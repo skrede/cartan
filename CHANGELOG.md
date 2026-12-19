@@ -5,376 +5,158 @@ All notable user-facing changes to this project are documented in this file.
 The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/),
 and the project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [0.4.3] - 2026-10-28
+## [0.4.3] - 2026-12-19
 
 ### Added
-- `cartan/serial/fk/singularity_analysis.h`: `singular_values`, `condition_number`,
-  `manipulability`, `isotropy` and `is_near_singular` as free functions over a
-  body Jacobian, bound to Python under the same names. They live in the
-  kinematics module rather than the IK one because they need only a Jacobian, so
-  singularity analysis and manipulability-ellipsoid plotting along a trajectory
-  do not pull in the solver stack. Ask for the spectrum once and read every
-  measure off it; there is deliberately no per-measure `(chain, q)` form, which
-  would hide four decompositions behind four one-line calls. Each measure names
-  why it has no answer rather than reporting a zero, and `is_near_singular` takes
-  its threshold as an argument with a documented default of `1e3`, because how
-  close is too close is a property of the robot and the task. The selection objectives
-  read these same definitions, so a caller analyzing a configuration and the
-  racing selection ranking it cannot drift apart.
-- `cartan::lie_failure::non_finite_input`, reported by `so2`/`so3`/`se2`/`se3`
-  `from_matrix`, `so3::from_quaternion`, the frame-tagged `rotation`/`transform`
-  wrappers and `screw_axis::from_vector` when an input component is NaN or
-  infinite. Each factory now tests finiteness on its raw input before any other
-  check, so a nonfinite value is refused rather than admitted by a tolerance
-  comparison that is false for a NaN.
-- `ik_status::unsupported_configuration` and `ik_failure::unsupported_configuration`.
-  **Breaking** for a switch that was previously exhaustive over either enum: it
-  now needs one more arm. `basic_ik_runner` latches it at `setup()` for an
-  invalid characteristic length, and again for a `min_joint_distance` selection
-  over a chain that mixes revolute and prismatic joints.
-- `cartan::load_urdf_transform` and `cartan::urdf_failure::no_movable_joint`
-  (Python: `cartan.load_urdf_transform`, `cartan.UrdfFailure.no_movable_joint`).
-  **Breaking** for a switch that was previously exhaustive over `urdf_failure`.
-  A description whose joints are all fixed is refused by `load_urdf` under the
-  new value instead of being extracted as a chain with no joints, and the refusal
-  names the new entry point, which folds the same root-to-leaf walk down to the
-  rigid transform from the base link to the tool link. It is defined for one root
-  and one leaf after the fixed-joint merge; it takes a path and the load options
-  and answers no named intermediate frame.
+- Singularity analysis over a body Jacobian in `cartan/serial/fk/singular_spectrum.h`
+  and `singularity_analysis.h`: `singular_values`, `condition_number`, `manipulability`,
+  `isotropy` and `is_near_singular`, each returning
+  `cartan::expected<T, singularity_failure>`. Bound to Python under the same names.
+- `cartan::chain_failure`, reported by the checked kinematics functions and by
+  `joint_limits::make` and `static_chain::make`.
+- `forward_kinematics_unchecked`, `forward_kinematics_matrix_unchecked`,
+  `space_jacobian_unchecked`, `body_jacobian_unchecked` and
+  `end_effector_velocity_unchecked`.
+- `joint_limits::make`, `joint_limits::contains_or` and `static_chain::make`.
+- `ik_status` values `aborted`, `not_initialized`, `dimension_mismatch`,
+  `non_finite_input`, `unsupported_configuration` and `invalid_tolerance`;
+  `ik_failure` values `dimension_mismatch`, `non_finite_input`,
+  `unsupported_configuration` and `invalid_tolerance`;
+  `message()` for both enums.
+- `ik_objective::min_error_norm` and `ik_objective::min_joint_distance`.
+- `solver_options::characteristic_length`, `ik_result::selection_metric`,
+  `ik_result::selection_objective`, `ik_result::candidates_ranked`,
+  `exhaustive_result::failure`, `exhaustive_options::characteristic_length`,
+  `restart_wrapper::restarts()` and `restart_wrapper::status()`.
+- `basic_ik_runner::setup()` and `exhaustive_ik_runner::solve()` overloads that take
+  an `error_weight`, available when every policy has a weighted `setup`;
+  `basic_ik_runner::policy_statuses()`.
+- `lie_failure::non_finite_input`, `analytical_failure::non_finite_input` and
+  `analytical_failure::invalid_tolerance`.
+- `length_tolerance`, `direction_tolerance` and `verification_tolerance`, with
+  per-scalar defaults, and the `analytical_tolerances` bundle of them, one per gate;
+  `default_tolerances()` on the four analytical solvers; `spatial_3r_solver::make`; `paden_kahan_1_direction`;
+  `opw_6r_solver::default_orientation_tolerance`.
+- `load_urdf_transform`, `chain_from_model`, `transform_from_model` and
+  `build_transform`; `urdf_diagnostic`, `urdf_severity`,
+  `urdf_load_result::diagnostics` and `claims`, `urdf_error::meios_code`,
+  `load_options::description`; `urdf_failure` values `invalid_joint_limit` and
+  `no_movable_joint`. `load_urdf` accepts xacro.
+- Python: `load_urdf_transform`, `analytical.paden_kahan_1_direction`,
+  `UrdfDiagnostic`, `UrdfSourceLocation`, `UrdfLoadResult.diagnostics`,
+  `UrdfError.meios_code`, `IkConfig.characteristic_length`,
+  `IkConfig.error_weight`, `IkResult.selection_metric`, `selection_objective` and
+  `candidates_ranked`, `IkFailure.invalid_tolerance`,
+  `AnalyticalStatus.invalid_tolerance`, the
+  `orientation_tolerance` keyword on `analytical.solve_opw_6r` and
+  `solve_unwrapped_opw_6r`, and every `UrdfFailure` value.
+- `examples/nlopt_policy`: the NLopt SLSQP and BOBYQA policies as an example, under
+  `cartan_examples`, enabled by `CARTAN_EXAMPLE_NLOPT_POLICY`.
+- CMake options `CARTAN_WERROR`, `CARTAN_ENABLE_INSTALL`, `CARTAN_MEIOS_SOURCE_DIR`,
+  `CARTAN_BUILD_PACKAGING_TESTS` and `CARTAN_BUILD_INSTANTIATION_TESTS`; benchmark
+  options `CARTAN_STRICT_COMPARATORS`, `CARTAN_TRAC_IK_SOURCE_DIR` and
+  `CARTAN_OPW_KINEMATICS_SOURCE_DIR`; presets `golden` and `release-sanitize`.
 
 ### Changed
-- **Breaking.** The singularity-analysis surface returns
-  `cartan::expected<T, cartan::singularity_failure>` where it first returned
-  `std::optional<T>`, and its `(chain, q)` overloads run through the checked
-  forward kinematics and Jacobian rather than the unchecked ones. That second
-  half is the defect: a joint vector whose length disagreed with the chain was
-  read past the end of, which is an assertion failure in a checked build and a
-  plausible spectrum computed from adjacent memory in one built with `NDEBUG`.
-  Every way of having no answer now carries a name -- `zero_spectrum` for the
-  entirely zero Jacobian whose isotropy ratio has nothing to divide by,
-  `invalid_configuration` for a configuration that produced no Jacobian, and
-  `invalid_length` for a characteristic length that cannot divide the Jacobian's
-  linear rows. All three were previously the same empty optional and a caller
-  could not tell them apart. `condition_number`
-  is unchanged in answering infinity at a singular configuration: that is a
-  measurement, not a failure. Python splits the three names by kind rather than
-  mapping them all to one outcome: `invalid_configuration` and `invalid_length`
-  raise `ValueError`, the exception `forward_kinematics` and both Jacobians
-  already raise for the same underlying failure, while `zero_spectrum` returns
-  `None` -- nothing was wrong with the call, and forcing a `try`/`except` around
-  an entirely zero Jacobian would say otherwise. The annotations are
-  `float | None` and `bool | None`, and the idiom is
-  `if (k := condition_number(sigma)) is not None:`. In C++ the truth-test trap
-  survives the change -- an errored `expected` is falsy exactly as an empty
-  optional was -- and is still called out in the header and the reference page.
-- **Breaking.** `ik_error::condition_number` and `ik_error::near_singular` are
-  removed, along with `IkResult.condition_number` and `IkResult.near_singular` in
-  Python and both fields in the result's `__repr__`. Neither was ever measured:
-  no policy, wrapper or runner path wrote a computed value into either one. The
-  error builder opened by writing a literal zero over the condition number's NaN
-  poison and a literal `false` into the flag, and the Python helper wrote the
-  same two values again on the success path, independently of the library. A
-  condition number of zero reads as a perfectly conditioned Jacobian, which is
-  the opposite of what an unavailable diagnostic should suggest, and the binding
-  docstring stated the fabrication as a contract. Restoring the poison alone
-  would have shipped two fields that could only ever report "unknown", so both
-  are gone and the measurement is available from `singular_values` and the
-  functions above at **any** configuration, including a failed solve's `.q` --
-  which is where a trajectory-level analysis needs it, not only at the point a
-  solve gave up. **The cost is explicit:** conditioning at the failure point now
-  requires recomputing forward kinematics, the Jacobian and its decomposition.
-  That is an extra decomposition on a diagnostic path, and the recomputed
-  spectrum is that of the undamped, unweighted Jacobian -- a policy that solved
-  through a damped one internally will not reproduce it bit for bit.
-  `dls::condition_number()` remains the accessor for that policy's own value.
-- **Breaking.** `ik_error::last_error_norm` keeps its NaN poison when `setup()`
-  refuses its arguments, where it previously reported the largest representable
-  value. A refused setup measures no residual, and the largest representable
-  value reads as a measured distance rather than as one that was never taken. In
-  Python this surfaces as `IkResult.error_norm` being `nan` rather than
-  `1.7976931348623157e+308` on that path.
-- **Breaking.** `basic_ik_runner::abort()` acts only on a solve that is running.
-  Its guard excluded a refused setup alone, so a call on a runner that had
-  already converged latched `aborted` over the result and the following
-  `solve()` failed -- converting a successful outcome into a failure a caller
-  could not tell from a genuine mid-solve abort, for a solve that was not
-  running to be interrupted. The same held for a solve that had given up, whose
-  real reason was replaced by the caller's.
-- **Breaking.** `singularity_failure` gains `invalid_length`, returned by
-  `singular_values` and everything reading through it -- including
-  `is_near_singular(chain, q, threshold, length)` -- for a characteristic length
-  that is not positive and finite, so a switch over the enum that was previously
-  exhaustive needs one more arm. The value divides the Jacobian's linear rows
-  and nothing on the public surface tested it, while `setup()` had refused the
-  same values for the same reason since `characteristic_length` was added.
-  Measured on a six-joint chain, a length of zero returned a spectrum whose
-  largest entry was -0.867696 -- singular values are non-negative by definition
-  -- a condition number of -inf, a manipulability of -0, an isotropy reporting
-  the entirely zero Jacobian for a Jacobian that was not zero, and a definite
-  "not near a singularity" off a decomposition that never ran. An infinite
-  length answered a plausible spectrum and a definite "near a singularity" for a
-  Jacobian whose linear block the argument itself had annihilated, and a
-  negative one answered exactly as its magnitude would, silently. In Python all
-  of these now raise `ValueError`; the split between raising and answering
-  `None` is carried by `is_invalid_argument`, a switch with no default arm, so a
-  failure added later is a compile error at the classification rather than a
-  silent `None`. `is_valid_characteristic_length` is the single predicate the
-  analysis surface and the solver setup both test through.
-- **Breaking.** `ik_error::last_q` keeps its NaN poison when `setup()` refuses
-  its arguments, and `basic_ik_runner::error_norm()` and `current_q()` report
-  NaN there as well. Only half of that pair was honest before: the refused path
-  reported an all-zero configuration, which reads as the home pose and is
-  exactly the fabrication the type's own documentation names, while the runner's
-  accessors read a residual of zero and an iterate of zero off a policy `setup()`
-  never configured -- the values a solve that converged at the home
-  configuration would report. A runner that was never set up at all answers the
-  same way, for the same reason. The poison now carries the chain's joint count,
-  so `last_q.size()` still reads even though no coefficient of it was measured.
-- **Breaking.** `ik_result::final_error_norm` is the residual at the
-  configuration `ik_result::solution` carries. Making the single-policy
-  multistart real -- it re-seeds the policy after every convergence -- decoupled
-  the two: the residual was read off the policy's live state, which belongs to
-  the last restart, while the solution came from the best-ranked one. On a
-  six-joint chain under `max_manipulability` with a position tolerance of 1e-6,
-  a result reported as converged carried a residual of 8.903551e-01 for a
-  configuration whose true residual is 1.165750e-07 -- five orders of magnitude
-  apart, and on the wrong side of the tolerance the solve claimed to have met.
-  The residual is now recorded with the candidate when it is ranked, which is
-  what the racing path always did. `basic_ik_runner::error_norm()` reads the
-  same value, and on the racing path reports the residual of the candidate the
-  objective selected rather than the lowest residual among the policies: under
-  `max_manipulability` on a six-joint chain those were 1.275081e-06 and
-  1.567070e-07, two configurations' residuals reported as one.
-- **Breaking.** `restart_wrapper::error_norm()` and `solution()` report NaN when
-  `setup()` refuses their arguments, where they reported the largest
-  representable residual and an all-zero configuration -- the same pair, for the
-  same reason, that the runner reported. The largest representable value is the
-  sentinel the wrapper's best-so-far retention minimizes against; it keeps that
-  role and is no longer handed to a caller as a measurement.
-- **Breaking.** A race whose work budget runs out with every policy still
-  running reports the lowest-residual live iterate as `last_q`, with its
-  measured residual in `last_error_norm`. It previously reported the seed the
-  solve started from beside a residual poison saying nothing had been measured
-  -- two fields disagreeing about the same event, one of them naming the
-  starting configuration as the failing one.
-- **Breaking.** `ik_objective::min_distance` is removed and replaced by
-  `ik_objective::min_error_norm`. The old name promised a distance and selected
-  on the pose residual; the name was the untruth, so the name changed and the
-  behavior did not. There is no alias and no deprecation path: C++ code naming
-  the old value fails to compile, and Python code naming
-  `IkObjective.min_distance` fails at attribute lookup rather than at a type
-  check. `ik_objective::min_joint_distance` is added and supplies the capability
-  the removed name promised — the Euclidean displacement from the seed
-  configuration, which the runner now stores at `setup()`. Because it is a
-  Euclidean norm over joint coordinates, it is refused on a chain mixing
-  revolute and prismatic joints, whose components carry different units; a
-  caller-supplied scale for that case may be added later, and refusing now
-  forecloses nothing.
-- **Breaking.** `ik_objective::max_manipulability` and
-  `ik_objective::max_isotropy` were documented as the racing selection's
-  criteria but were never implemented on the racing path: it ranked every
-  objective on the stored error norm and silently returned the lowest-residual
-  candidate under all three. Both measures now have one definition, read by the
-  single-policy and the racing paths alike, so the two agree by construction
-  rather than by two implementations happening to coincide. On a nine-joint
-  measurement fixture the three objectives previously returned the same
-  candidate; they now return the candidate each objective actually ranks
-  highest.
-- `solver_options` gains `characteristic_length`, in the chain's linear unit,
-  which divides the body Jacobian's linear rows before the decomposition so the
-  singular values are commensurable with the angular rows. It applies to the
-  selection objectives alone and is not a library-wide scale. Its default of one
-  reproduces the previous arithmetic exactly, so nothing is reranked by adopting
-  it; a zero, negative or non-finite value is refused at `setup()`, through the
-  same predicate the analysis surface divides by. Note that on
-  a square body Jacobian the length cannot reorder the manipulability measure at
-  all — it rescales every candidate by the same factor — though it does reorder
-  the isotropy measure, and reorders manipulability on a chain with fewer than
-  six joints.
-- `ik_result` gains `selection_metric` and `selection_objective`, the value the
-  winning candidate was ranked on and the objective it was computed under. The
-  metric is absent under `speed`, which ranks nothing, so an unranked win reads
-  as absent rather than as a zero.
-- **Breaking.** A single-policy solve under a non-`speed` objective now performs
-  a real multistart. It previously re-seeded its policy at the configuration it
-  had just converged to, which converged again immediately for zero work and
-  tripped the budget guard: one start dressed as a multistart. Measured on a
-  six-joint fixture with a three-thousand-unit budget, the old path spent five
-  units; the new one spends the budget it was given and returns a better-ranked
-  configuration. Callers who relied on the old early return will see such a
-  solve consume its stated budget.
-- **Breaking.** `abort()` is now terminal for the solve it interrupts. The runner
-  previously assigned itself `running` immediately after aborting its policies,
-  so `status()` reported `running` and the caller's instruction left no trace on
-  the runner at all; with a policy whose `abort()` body was empty — `dls`, `lm`,
-  `newton_raphson`, `lbfgsb` — the abort was ignored outright and the whole
-  `solve()` that followed still returned a solution. Every other policy did stop,
-  but reported the abort as `ik_status::stalled`, indistinguishable from a solve
-  that ran out of progress on its own. `abort()` now latches a new
-  `ik_status::aborted`; every policy, the restart wrapper and the runner report
-  that one state; a step taken after an abort consumes no work; and a `solve()`
-  after an abort fails with `ik_failure::aborted`, a reason that was declared,
-  given a message and bound to Python but never produced until now. There is no
-  resume: code that aborted and then re-solved must call `setup()` again, which
-  is what clears the abort. `ik_status` gains a value, so a switch over it that
-  was previously exhaustive now needs an `aborted` arm. There is no deprecation
-  path and no compatibility shim.
-- **Breaking.** `basic_ik_runner::step()` and `step_n()` now charge the work they
-  consume against `convergence_criteria::max_total_work_units` and stop once it
-  is spent. Previously neither touched the runner's accumulator and neither read
-  the budget, so a hand-driven caller ran without bound while `iterations()`
-  reported zero and `status()` stayed `running`: five thousand `step()` calls
-  against a five-unit budget reported no work at all. `step()`, `step_n()` and
-  `solve()` now share one charging path and report the same iteration count, the
-  same terminal status and the same error norm from the same setup. Code that
-  drove `step()` past the budget and relied on it continuing must raise
-  `max_total_work_units`; there is no deprecation path and no compatibility
-  shim.
-- **Breaking.** `solve()` latches a terminal status before it returns. It
-  previously left the runner `running` after exhausting the budget, which made
-  the returned failure reason a fall-through default rather than a report of
-  what happened, and left `status()` contradicting the returned error. A caller
-  that read `status()` after `solve()` and treated `running` as "resumable" now
-  sees `converged` or `iteration_limit`.
-- **Breaking.** `solver_options::max_total_iterations` is removed, along with the
-  `max_total_iterations` keyword argument and field on the Python `IkConfig`.
-  Multi-policy racing counted round-robin ticks against this separate cap while
-  single-policy solves counted algorithmic work units against
-  `max_total_work_units`, and `ik_result::iterations` reported whichever the
-  solve happened to produce — one field with two incompatible meanings. Racing
-  now bills the work units its policies consume against `max_total_work_units`
-  like every other path, so `iterations` means work units everywhere. A racing
-  round-robin tick is atomic and can carry the accumulator past the cap by at
-  most one unit per still-active policy. Express a racing bound in work units:
-  the previous default of 500 ticks over two policies is roughly 1000 units, not
-  the 200-unit default of `max_total_work_units`, so a racing solve left on the
-  defaults now does less work and may fail where it previously converged. There
-  is no deprecation path and no compatibility shim.
-- **Behavior change.** `projected_lm` applies the task weight it is given. The
-  five-argument `setup` stored an `error_weight` and no part of the step
-  mathematics read it, so two weights spanning six orders of magnitude in
-  opposite directions produced first steps identical to the last mantissa bit.
-  The weight now scales the residual and the Jacobian's rows, and through them
-  the normal matrix, the gradient, both trust-region reductions, the dogleg
-  Cauchy scale, the damping initialization and the stall detector. The reported
-  `error_norm()` keeps its unweighted meaning, so accuracy figures stay in the
-  units they were in. Every solve reached through the four-argument `setup` runs
-  at the identity weight and is bit-identical to before.
-- **Breaking.** `restart_wrapper`'s weighted `setup` overload exists only when
-  the wrapped policy has one. It previously accepted an `error_weight` for any
-  inner policy and dropped it silently when the inner policy could not take one;
-  passing a weight to such a wrapper is now a compile error naming the
-  unsatisfied constraint. `cartan::detail::is_converged` — a weighted
-  convergence check no solver called — is removed along with
-  `error_weight::weighted_angular_norm` and `error_weight::weighted_linear_norm`,
-  which were reachable only through it.
-- **Behavior change.** `newton_raphson` keeps its current configuration when the
-  line search accepts no step length, and reports `stalled` on the spot. It
-  previously committed the last rejected trial regardless, which raised the error
-  on 58 of 60 steps on a bounded chain, and its sufficient-decrease test measured
-  the raw direction scaled by the step length rather than the displacement the
-  joint-box projection actually produced. A bare policy that used to keep
-  stepping now stops; a restart-wrapped one reseeds instead of spending its whole
-  budget drifting, which is where the behavior improves most.
-- **Behavior change.** A joint with one infinite bound gets a substituted search
-  interval anchored to its finite side. The multistart seed generator, which
-  needs an absolute coordinate, previously took half the fallback width as a
-  coordinate, so a `[10, +inf)` joint was given `[10, 6.283]`, an empty
-  interval, and every multistart seed for it landed below its lower bound. A
-  fully unbounded joint is now centered on a caller-supplied reference
-  configuration instead of on zero, and that reference is a required constructor
-  argument. `unwrap_to_range_nearest` with both bounds infinite returns the
-  equivalent angle nearest its reference rather than the input unchanged. Chains
-  with finite bounds are unaffected.
-- **Behavior change.** Inputs that were previously accepted are now rejected, and
-  some that were rejected now report a different code. A NaN was accepted by all
-  of the factories above; an infinity was accepted by `so3::from_matrix` outside
-  the (0,0) entry and by the `se2`/`se3` translation blocks. Where a nonfinite
-  input already produced a failure, the code changes to `non_finite_input`:
-  `so2::from_matrix` reported `non_orthogonal` or `improper_rotation` depending on
-  the position, `se2`/`se3::from_matrix` reported `invalid_affine_row`,
-  `so3::from_quaternion` reported `non_unit_quaternion`, and
-  `screw_axis::from_vector` reported `non_unit_screw_axis`. Code matching on the
-  old value for a nonfinite input needs updating; matching for finite input is
-  unaffected.
-- `screw_axis::from_vector` no longer classifies an axis whose angular part holds
-  a NaN as a prismatic joint. `screw_axis::revolute` and `screw_axis::prismatic`
-  are unchanged and still normalize without validating.
-- **Breaking.** `static_chain` is now constructed through
-  `static_chain<Scalar, Joints...>::make(home, axes, limits)`, which returns
-  `cartan::expected<static_chain, chain_failure>`; the constructor is private.
-  `make` reports `non_finite_input` for a nonfinite home pose or screw axis, and
-  `tag_axis_contradiction` for an axis that is not the principal axis its
-  compile-time tag names. Both were previously a debug-only assert, which meant
-  a release build constructed such a chain silently and evaluated a robot with
-  one immovable joint. The static predicate `axes_match_tags` is removed.
-- **Behavior change.** The tag-versus-axis comparison is **exact**, with no
-  tolerance, so an axis taken from a parsed description may be refused where it
-  was previously accepted: composing a URDF's `<origin rpy>` rotations leaves
-  residue in the axis components — the vendored UR descriptions give
-  `(0, 1, -2.05103e-10)` for a nominally `+y` joint. `detect_joint_kind` still
-  snaps such an axis and `kinematic_chain` is unaffected; only `static_chain`
-  construction is stricter. Round the axis onto its principal direction before
-  building a `static_chain` from a description, or use `kinematic_chain`. Either
-  sign of a principal axis is accepted, so a joint given as `axis="0 0 -1"`
-  remains expressible under `revolute_z`.
-- `detect_joint_kind` compares against an absolute per-component tolerance of
-  `1e-9` rather than one derived from machine precision. The previous threshold
-  was `sqrt(epsilon)`: `1.5e-8` in `double` but `3.4e-4` in `float`, so the same
-  code silently discarded a misalignment of about a hundredth of a degree in
-  single precision. Chains from `load_urdf<float>` now classify as `general` and
-  take the generic evaluation path, which evaluates the true axis and is the
-  more faithful of the two; a `double` parse is unaffected.
-- **Breaking.** The closed-form solvers are constructed through a validating
-  factory: `planar_2r_solver::make`, `spatial_3r_solver::make` and
-  `pieper_6r_solver::make`, each returning
-  `cartan::expected<solver, analytical_error<Scalar>>`. The public constructors
-  and the deduction guides are removed, and `solve_2r`, `solve_3r` and
-  `solve_pieper_6r` — in C++ and in Python — route through the factory. Each
-  factory rejects the preconditions its derivation consumes rather than letting
-  a chain that violates them construct and then fail every solve: a planar 2R
-  whose axes are not parallel, or whose home end-effector is off the plane; a
-  spatial 3R whose shoulder axes do not intersect; a six-axis chain that is not
-  Pieper. A rejected chain now reports a typed reason at construction, where
-  previously it constructed silently and every solve returned `unreachable`
-  carrying a length no reach inequality had compared against.
-- **Breaking.** `analytical_error<Scalar>::workspace_distance` is
-  `std::optional<Scalar>`. Every failure whose contract carries no magnitude now
-  says so explicitly instead of reporting a zero or a stale value, and that
-  absence crosses into Python as `None`. Where a magnitude is reported it is now
-  the deficit read off the inequality that actually failed: an out-of-workspace
-  Pieper 6R target whose branches were all rejected is reported as a failed
-  verification rather than certified unreachable, and a reason forwarded from a
-  Paden-Kahan subproblem carries no magnitude at all rather than the caller's
-  substituted length.
-- **Behavior change.** The Paden-Kahan subproblems reject nonfinite input and a
-  non-unit axis on the error channel. `paden_kahan_3` had no input guard: every
-  comparison in its body is false against a NaN, so a NaN axis, point, target or
-  distance fell through to the two-solution branch and was reported as a success
-  carrying two NaN angles. The single-axis rotation subproblem additionally
-  enforces the axial condition and the reconstruction residual it previously
-  computed and discarded, both against a relative threshold that scales with the
-  mechanism rather than an absolute one that tightens as the arm grows.
-- **Behavior change.** Each analytical solver verifies its candidate solutions at
-  the acceptance tolerance it was constructed with. The shared forward-kinematics
-  back-check previously took a default, so a solver configured at `1e-9` still
-  verified at that default and a solver configured at `1e-3` rejected solutions
-  it was asked to accept. Default-configured results are unchanged.
-- **Behavior change.** A folded equal-link planar 2R — target at the base point,
-  both links the same length — is reported as `singular_configuration` with no
-  solutions, decided before the law of cosines divides by the in-plane distance.
-  It previously divided by zero, produced two candidates with a not-a-number
-  shoulder angle, and reported `verification_failed`. Both reach gates now
-  compare lengths against the same acceptance length the back-check applies,
-  rather than comparing squared distances against squared reaches.
-- **Behavior change.** A link with several outgoing fixed leaves that are not
-  self-collision wrappers (a child named `{parent}_sc`) is refused with
-  `urdf_failure::branched_kinematic_tree`, and the refusal names the leaves. The
-  extractor previously stopped there without folding any of them and reported
-  success, so a description whose joints are all fixed and whose links branch
-  loaded as a chain with an identity home pose and a tool link equal to its base
-  link. A link whose extra leaves are all wrappers is unaffected: that is the end
-  of the chain, not a branch.
+- `forward_kinematics`, `forward_kinematics_matrix`, `space_jacobian`,
+  `body_jacobian` and `end_effector_velocity` return
+  `cartan::expected<T, chain_failure>` and refuse a joint vector of the wrong length
+  or with a non-finite entry. Python raises `ValueError` for both.
+- `joint_limits` is a class constructed through `make`, with read-only accessors
+  `position_min()`, `position_max()`, `velocity_max()`, `effort_max()` and
+  `acceleration_max()`. `contains` returns `std::optional<bool>`. In Python the
+  constructor raises `ValueError` on invalid limits, `position_min` and
+  `position_max` are read-only, and `contains` returns `None` for non-finite input.
+- `static_chain` is constructed through `make`; its constructor is private. A
+  tag/axis mismatch is refused in every build type, and the comparison is exact
+  (either sign of the principal axis).
+- `kinematic_chain` refuses non-finite axes, a non-finite home pose and zero joints.
+- `screw_axis::revolute` and `screw_axis::prismatic` refuse a zero direction with
+  `std::invalid_argument`.
+- `detect_joint_kind` compares against an absolute tolerance of `1e-9`, and a
+  prismatic axis with residual rotation beyond it classifies as `general`.
+- Forward kinematics renormalizes the rotation of a chain longer than seven joints
+  when it drifts; shorter chains keep their exact results.
+- The Lie-group factories and `screw_axis::from_vector` return `non_finite_input`
+  for NaN or infinite input; Python raises `ValueError`.
+- `basic_ik_runner::setup()` refuses a wrong-length or non-finite seed or target,
+  an invalid `characteristic_length`, and a policy that refuses its own setup. Before a successful setup, status is
+  `not_initialized` and `error_norm()`, `current_q()`, `ik_error::last_q` and
+  `last_error_norm` are NaN.
+- The work budget is `convergence_criteria::max_total_work_units` on every path,
+  including racing and `step()`/`step_n()`, and `ik_result::iterations` counts
+  work units. `solve()` leaves `status()` terminal.
+- `abort()` latches `ik_status::aborted` in every policy, `restart_wrapper` and the
+  runner; a following `solve()` fails with `ik_failure::aborted`, and only
+  `setup()` clears it.
+- The IK policies, `restart_wrapper` and both runners refuse a negative tolerance,
+  policy option or `error_weight` component as `invalid_tolerance`, and a NaN or
+  infinite one as `non_finite_input`. Zero is accepted.
+- `solve_policy` requires `status()`, matching scalar type and joint count, and a
+  limits policy that fits the chain; a policy of your own has to provide them.
+- `dls::condition_number()` and `dls::manipulability()` return `std::optional`,
+  empty until an iteration has measured them.
+- `lm`, `newton_raphson` and `lbfgsb` bill one work unit for the pass that detects
+  convergence, and a seed that already meets the target converges at the first step.
+- A failed solve reports the reason, configuration and residual of one attempt, and
+  a single policy that ends at a joint limit fails with `joint_limit_violation`.
+- A single-policy solve under a non-`speed` objective re-seeds from Halton points
+  and spends its budget.
+- `exhaustive_ik_runner` deduplicates and ranks by the joint distance
+  `min_joint_distance` uses: unbounded revolute joints are measured the short way
+  round, and prismatic displacement is divided by the characteristic length on a
+  chain that also has revolute joints. Solutions are returned at the turn nearest
+  the seed. Python `ExhaustiveIKRunner.solve` raises `ValueError` for input the
+  runner refuses.
+- `max_manipulability` and `max_isotropy` rank racing candidates on their measures.
+- `ik_result::final_error_norm` and `basic_ik_runner::error_norm()` report the
+  residual of the returned solution.
+- A race that exhausts its budget reports the lowest-residual iterate as `last_q`.
+- `restart_wrapper`'s weighted `setup` exists only when the inner policy has one.
+- `builtin_lm::setup` no longer accepts a temporary chain.
+- `projected_lm` applies its `error_weight`, and `newton_raphson` builds its normal
+  matrix from the weighted error.
+- `lm` and `projected_lm` evaluate every step with a positive predicted reduction,
+  and `lbfgsb` judges curvature relative to the step, instead of comparing either
+  with machine epsilon. `float` solves that stopped short of the default tolerance
+  now converge, and `lm` reaches tolerances below `1e-8` in `double`.
+- `newton_raphson` keeps its configuration and reports `stalled` when the line
+  search accepts no step.
+- Halton seeds for a half-bounded joint are anchored to its finite bound, and a fully
+  unbounded joint is seeded around the caller's reference configuration. The window
+  of an unbounded prismatic joint follows the chain's own length scale.
+- `planar_2r_solver`, `spatial_3r_solver` and `pieper_6r_solver` are constructed
+  through `make`, which refuses degenerate geometry; the public constructors and the
+  deduction guides of all four analytical solvers are gone. `make` of all four takes
+  an `analytical_tolerances` and refuses a zero or negative tolerance as
+  `invalid_tolerance`.
+- `analytical_error<Scalar>::workspace_distance` is `std::optional<Scalar>`; Python
+  `error_metric` may be `None`.
+- `paden_kahan_1`, `paden_kahan_2` and `paden_kahan_3` take a `length_tolerance`
+  and refuse non-finite input and a non-unit axis.
+- Analytical solvers verify candidates at their own tolerance. A target whose
+  candidates all fail verification reports `verification_failed`; a folded
+  equal-link planar 2R reports `singular_configuration`.
+- URDF descriptions are read by meios instead of pugixml. `load_options` is no longer
+  an aggregate. A description with no movable joint reports `no_movable_joint`,
+  invalid limits report `invalid_joint_limit`, and a link with several fixed leaves
+  that are not `{parent}_sc` wrappers reports `branched_kinematic_tree`.
+- The installed package config finds meios instead of pugixml when built with URDF.
+  Install rules default on only for a top-level build that does not fetch its
+  dependencies. Warning flags apply to cartan's own targets only.
+
+### Removed
+- `ik_objective::min_distance`, `ik_failure::unreachable`,
+  `solver_options::max_total_iterations`, `ik_error::condition_number`,
+  `ik_error::near_singular`, `error_weight::weighted_angular_norm`,
+  `error_weight::weighted_linear_norm`, `static_chain::axes_match_tags` and
+  `pieper_6r_solver::default_position_tolerance`.
+- Python `IkObjective.min_distance`, `IkFailure.unreachable`,
+  `IkConfig.max_total_iterations`, `IkResult.condition_number` and
+  `IkResult.near_singular`.
+- `cartan/urdf/parser.h` and `parse_urdf_file`.
+- `nlopt_slsqp`, `nlopt_bobyqa`, the `cartan::nlopt` target, `CARTAN_HAS_NLOPT` and
+  `CARTAN_BUILD_NLOPT`.
 
 ## [0.4.2] - 2026-07-11
 
