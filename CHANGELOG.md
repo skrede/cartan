@@ -157,6 +157,14 @@ and the project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.
 - `cartan/urdf/parser.h` and `parse_urdf_file`.
 - `nlopt_slsqp`, `nlopt_bobyqa`, the `cartan::nlopt` target, `CARTAN_HAS_NLOPT` and
   `CARTAN_BUILD_NLOPT`.
+- The argmin-backed policies: `argmin_slsqp` and its aliases `argmin_slsqp_fast` and
+  `argmin_slsqp_nlopt_compat`, `argmin_lm`, `argmin_lbfgsb`, `argmin_bobyqa`,
+  `argmin_projected_gn`, `argmin_projected_gradient_gn`, `nw_sqp`, `filter_nw_sqp`,
+  `filter_slsqp`, `augmented_lagrangian`, `cmaes`, `mma` and `gcmma`, with
+  `CARTAN_BUILD_ARGMIN` and `CARTAN_ARGMIN_SOURCE_DIR`.
+- `ik_termination_reason` and `ik_error::termination_reason`.
+- Python `solve_ik_argmin_slsqp`, `solve_ik_argmin_lm`, `solve_ik_argmin_lbfgsb`,
+  `has_argmin`, `IkTerminationReason` and `IkResult.termination_reason`.
 
 ## [0.4.2] - 2026-07-11
 
