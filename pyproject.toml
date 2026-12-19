@@ -15,6 +15,21 @@ license = { file = "LICENSE" }
 authors = [
     { name = "Aleksander Skrede", email = "code@skrede.me" },
 ]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Intended Audience :: Science/Research",
+    "License :: OSI Approved :: Apache Software License",
+    "Operating System :: MacOS",
+    "Operating System :: Microsoft :: Windows",
+    "Operating System :: POSIX :: Linux",
+    "Programming Language :: C++",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3.14",
+    "Topic :: Scientific/Engineering",
+]
 dependencies = [
     "numpy>=1.23,<2.5",
 ]
@@ -24,6 +39,8 @@ test = ["pytest>=7.0", "hypothesis>=6.0"]
 
 [project.urls]
 Homepage = "https://github.com/skrede/cartan"
+Documentation = "https://github.com/skrede/cartan/blob/master/docs/python.md"
+Changelog = "https://github.com/skrede/cartan/blob/master/CHANGELOG.md"
 
 [tool.scikit-build]
 cmake.version = ">=3.28"
